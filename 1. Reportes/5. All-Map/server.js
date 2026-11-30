@@ -546,6 +546,53 @@ function buildHtml() {
               if (self._success) self._success({ success: true, bytesProcessed: 765470720 });
             }, 50);
           },
+          fetchRealHeatmapPoints: function(payload) {
+            const self = this;
+            setTimeout(() => {
+              const points = [];
+              const minLat = Number(payload.min_lat) || -34.65;
+              const maxLat = Number(payload.max_lat) || -34.45;
+              const minLng = Number(payload.min_lng) || -58.55;
+              const maxLng = Number(payload.max_lng) || -58.35;
+
+              MOCK_WAREHOUSES.forEach(w => {
+                if (w.lat >= minLat - 0.05 && w.lat <= maxLat + 0.05 && w.lng >= minLng - 0.05 && w.lng <= maxLng + 0.05) {
+                  const numPoints = 650;
+                  for (let i = 0; i < numPoints; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const r = Math.pow(Math.random(), 0.65) * 2.8;
+                    const dLat = (r * Math.sin(angle)) / 110.574;
+                    const dLng = (r * Math.cos(angle)) / (111.320 * Math.cos(w.lat * Math.PI / 180));
+                    const pLat = Number((w.lat + dLat).toFixed(5));
+                    const pLng = Number((w.lng + dLng).toFixed(5));
+
+                    const isBuyer = Math.random() < 0.28;
+                    const ords = isBuyer ? Math.floor(Math.random() * 4) + 1 : 0;
+                    points.push({
+                      lat: pLat,
+                      lng: pLng,
+                      peya_users: Math.floor(Math.random() * 3) + 1,
+                      dmart_users: isBuyer ? 1 : 0,
+                      dmart_orders: ords
+                    });
+                  }
+                }
+              });
+
+              const totalUsers = points.reduce((acc, p) => acc + (p.peya_users || 1), 0);
+
+              if (self._success) {
+                self._success({
+                  success: true,
+                  points: points,
+                  totalUsers: totalUsers,
+                  bytesProcessed: 485123990,
+                  monthBytesProcessed: 1470247980,
+                  slots: 12
+                });
+              }
+            }, 300);
+          },
           saveCustomZone: function(zone) {
             const self = this;
             setTimeout(() => {
