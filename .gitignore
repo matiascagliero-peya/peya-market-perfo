@@ -17,3 +17,7 @@ npm-debug.log*
 # Pruebas locales
 0. Pruebas/
 
+# FigJam local
+generar-tablero-figjam/
+figjam_example.png
+
