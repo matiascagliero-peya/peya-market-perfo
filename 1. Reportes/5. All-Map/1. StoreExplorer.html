@@ -359,6 +359,7 @@
             <option value="4">4×4 (16 macro-zonas)</option>
             <option value="manzanas">⬛ Manzana a Manzana (~100m × 100m)</option>
           </select>
+          <script>(function(){ try { var s = document.getElementById('grid-divisions-select'); if(s) s.value = '32'; var l = document.getElementById('grid-divisions-label'); if(l) l.textContent = '32×32 (1.024)'; } catch(e){} })();</script>
 
           <!-- Botón On-Demand para calcular usuarios con BigQuery (con confirmación) -->
           <button type="button" id="btn-calc-grid-users" class="btn-calc-grid" onclick="confirmAndCalculateGridUsers()">

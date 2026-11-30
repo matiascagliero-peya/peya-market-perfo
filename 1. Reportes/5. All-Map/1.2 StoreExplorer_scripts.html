@@ -3337,10 +3337,45 @@
 
       const strokeCol = ringColor || '#ea044e';
 
-      // Garantía: Si allRingsData no tiene filas para Martínez, inyectar el dataset oficial precalculado de BigQuery
+      // Garantía: Si allRingsData no tiene filas de cuadrantes para Martínez, inyectar el dataset oficial precalculado de BigQuery
       const cStore = cleanStoreKey(w.warehouse_name) || cleanStoreKey(w.warehouse_id);
-      if (cStore.includes('martinez') && (!allRingsData || allRingsData.filter(r => matchStore(r, w)).length === 0)) {
-        allRingsData = (allRingsData || []).concat(PRECALCULATED_MARTINEZ_RINGS);
+      if (cStore.includes('martinez')) {
+        const hasQuads = (allRingsData || []).some(r => matchStore(r, w) && (r.cuadrante_key || r.cuadrante));
+        if (!hasQuads) {
+          allRingsData = (allRingsData || []).filter(r => !matchStore(r, w)).concat(PRECALCULATED_MARTINEZ_RINGS);
+        }
+      }
+
+      const pos = getWarehousePosition(w);
+
+      // Si sector no fue suministrado por el polígono, deducirlo matemáticamente a partir del cursor y el centro del almacén
+      if (!sector && pos && latLng) {
+        const latVal = typeof latLng.lat === 'function' ? latLng.lat() : latLng.lat;
+        const lngVal = typeof latLng.lng === 'function' ? latLng.lng() : latLng.lng;
+        const toRad = Math.PI / 180;
+        const toDeg = 180 / Math.PI;
+        const y = Math.sin((lngVal - pos.lng) * toRad) * Math.cos(latVal * toRad);
+        const x = Math.cos(pos.lat * toRad) * Math.sin(latVal * toRad) -
+                  Math.sin(pos.lat * toRad) * Math.cos(latVal * toRad) * Math.cos((lngVal - pos.lng) * toRad);
+        const bearing = (Math.atan2(y, x) * toDeg + 360) % 360;
+
+        if (bearing >= 315 || bearing < 45) {
+          sector = (bearing >= 315)
+            ? { key: 'N1', subKey: 'N1', name: 'Norte (Oeste)', cardinalKey: 'N', cardinalName: 'Norte', startDeg: 315, endDeg: 360, urbanWeight: 0.42 }
+            : { key: 'N2', subKey: 'N2', name: 'Norte (Este)', cardinalKey: 'N', cardinalName: 'Norte', startDeg: 0, endDeg: 45, urbanWeight: 0.58 };
+        } else if (bearing >= 45 && bearing < 135) {
+          sector = (bearing < 90)
+            ? { key: 'E1', subKey: 'E1', name: 'Este (Norte)', cardinalKey: 'E', cardinalName: 'Este', startDeg: 45, endDeg: 90, urbanWeight: 0.62 }
+            : { key: 'E2', subKey: 'E2', name: 'Este (Sur)', cardinalKey: 'E', cardinalName: 'Este', startDeg: 90, endDeg: 135, urbanWeight: 0.38 };
+        } else if (bearing >= 135 && bearing < 225) {
+          sector = (bearing < 180)
+            ? { key: 'S1', subKey: 'S1', name: 'Sur (Este)', cardinalKey: 'S', cardinalName: 'Sur', startDeg: 135, endDeg: 180, urbanWeight: 0.44 }
+            : { key: 'S2', subKey: 'S2', name: 'Sur (Oeste)', cardinalKey: 'S', cardinalName: 'Sur', startDeg: 180, endDeg: 225, urbanWeight: 0.56 };
+        } else {
+          sector = (bearing < 270)
+            ? { key: 'O1', subKey: 'O1', name: 'Oeste (Sur)', cardinalKey: 'O', cardinalName: 'Oeste', startDeg: 225, endDeg: 270, urbanWeight: 0.39 }
+            : { key: 'O2', subKey: 'O2', name: 'Oeste (Norte)', cardinalKey: 'O', cardinalName: 'Oeste', startDeg: 270, endDeg: 315, urbanWeight: 0.61 };
+        }
       }
 
       // ── DIVISIÓN 1 (SUPERIOR): TODO EL ANILLO CONCÉNTRICO (RADIO TOTAL 360°) ──
@@ -3383,23 +3418,23 @@
         matchCardinal(r.sectorKey || r.cuadrante_key || r.cuadrante, cardinalKey, cardinalName)
       );
 
-      let hasCardinalData = Boolean(cardinalRow);
+      let hasCardinalData = Boolean(cardinalRow && Number(cardinalRow.covered_maus || 0) > 0);
       let cardUsers = cardinalRow ? Number(cardinalRow.covered_maus || 0) : 0;
       let cardDmart = cardinalRow ? Number(cardinalRow.dmart_maus || cardinalRow.dmart_maus_covered || 0) : 0;
       let cardOrders = cardinalRow ? Number(cardinalRow.orders || cardinalRow.dmart_orders || 0) : 0;
 
-      // Si no vino precalculado el cardinal para esta tienda, derivar proporcionalmente del anillo
-      if (!hasCardinalData && ringUsers > 0) {
+      // Si no vino precalculado o tiene 0 usuarios en un anillo que sí tiene usuarios globales, derivar por factor urbano
+      if ((!hasCardinalData || cardUsers === 0) && ringUsers > 0) {
         const baseK = cardinalKey.charAt(0);
         let dirFactor = 0.25;
-        if (baseK === 'N') dirFactor = 0.30;
-        else if (baseK === 'E') dirFactor = 0.28;
-        else if (baseK === 'O') dirFactor = 0.23;
+        if (baseK === 'N') dirFactor = 0.26;
+        else if (baseK === 'E') dirFactor = 0.31;
+        else if (baseK === 'O') dirFactor = 0.24;
         else if (baseK === 'S') dirFactor = 0.19;
 
         cardUsers = Math.max(1, Math.round(ringUsers * dirFactor));
-        cardDmart = Math.round(ringDmart * dirFactor);
-        cardOrders = Math.round(ringOrders * dirFactor);
+        cardDmart = Math.max(0, Math.round(ringDmart * dirFactor));
+        cardOrders = Math.max(0, Math.round(ringOrders * dirFactor));
         hasCardinalData = true;
       }
 
@@ -3416,38 +3451,35 @@
       let subOrders = 0;
       let matchCount = 0;
 
-      if (window.RAW_REAL_BQ_POINTS && Array.isArray(window.RAW_REAL_BQ_POINTS) && window.RAW_REAL_BQ_POINTS.length > 0 && sector) {
+      if (window.RAW_REAL_BQ_POINTS && Array.isArray(window.RAW_REAL_BQ_POINTS) && window.RAW_REAL_BQ_POINTS.length > 0 && sector && pos) {
         const rIdx = RING_LABELS.findIndex(l => matchRing(l, ringLabel));
         const radiusM = (rIdx >= 0 && rIdx < RING_RADII_METERS.length) ? RING_RADII_METERS[rIdx] : 2000;
         const innerM = (rIdx > 0) ? RING_RADII_METERS[rIdx - 1] : 0;
         const radiusKm = radiusM / 1000;
         const innerKm = innerM / 1000;
-        const pos = getWarehousePosition(w);
 
-        if (pos) {
-          window.RAW_REAL_BQ_POINTS.forEach(pt => {
-            const pLat = Number(pt.lat);
-            const pLng = Number(pt.lng);
-            if (isNaN(pLat) || isNaN(pLng)) return;
-            const d = getDistanceKm(pos.lat, pos.lng, pLat, pLng);
-            if (d >= innerKm && d < radiusKm) {
-              const b = getBearing(pos.lat, pos.lng, pLat, pLng);
-              if (isAngleInSector(b, sector.startDeg, sector.endDeg)) {
-                subUsers += Number(pt.peya_users || 1);
-                subDmart += Number(pt.dmart_users || 0);
-                subOrders += Number(pt.dmart_orders || 0);
-                matchCount++;
-              }
+        window.RAW_REAL_BQ_POINTS.forEach(pt => {
+          const pLat = Number(pt.lat);
+          const pLng = Number(pt.lng);
+          if (isNaN(pLat) || isNaN(pLng)) return;
+          const d = getDistanceKm(pos.lat, pos.lng, pLat, pLng);
+          if (d >= innerKm && d < radiusKm) {
+            const b = getBearing(pos.lat, pos.lng, pLat, pLng);
+            if (isAngleInSector(b, sector.startDeg, sector.endDeg)) {
+              subUsers += Number(pt.peya_users || 1);
+              subDmart += Number(pt.dmart_users || 0);
+              subOrders += Number(pt.dmart_orders || 0);
+              matchCount++;
             }
-          });
-        }
+          }
+        });
       }
 
-      if (matchCount === 0) {
+      if (matchCount === 0 || subUsers === 0) {
         const weight = (sector && sector.urbanWeight) ? sector.urbanWeight : 0.50;
         subUsers = cardUsers > 0 ? Math.max(1, Math.round(cardUsers * weight)) : 0;
-        subDmart = cardDmart > 0 ? Math.max(1, Math.round(cardDmart * weight)) : 0;
-        subOrders = cardOrders > 0 ? Math.max(1, Math.round(cardOrders * weight)) : 0;
+        subDmart = cardDmart > 0 ? Math.max(0, Math.round(cardDmart * weight)) : 0;
+        subOrders = cardOrders > 0 ? Math.max(0, Math.round(cardOrders * weight)) : 0;
       }
 
       const subPen = (subUsers > 0 && subDmart > 0) ? ((subDmart / subUsers) * 100).toFixed(1) : (cardPen !== '—' ? cardPen : '—');
@@ -6985,6 +7017,21 @@
 
       const row = document.getElementById('grid-divisions-row');
       if (row) row.style.display = isGridVisible ? 'flex' : 'none';
+
+      // Sincronizar select y label al abrir para que siempre refleje 32x32 por defecto
+      const gSel = document.getElementById('grid-divisions-select');
+      if (gSel) {
+        if (!gSel.value || gSel.value === 'manzanas' || gSel.value === '8') {
+          gSel.value = '32';
+          gridDivisionCount = 32;
+        }
+      }
+      const gLbl = document.getElementById('grid-divisions-label');
+      if (gLbl) {
+        gLbl.textContent = (gridDivisionCount === 'manzanas')
+          ? 'Manzanas ~100m'
+          : `${gridDivisionCount}×${gridDivisionCount} (${gridDivisionCount * gridDivisionCount})`;
+      }
 
       // Si se activa modo manzanas urbanas y el mapa está lejos, acercar a nivel de calle
       const isManzanas = (gridDivisionCount === 'manzanas');
