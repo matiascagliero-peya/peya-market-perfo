@@ -1085,7 +1085,7 @@
       const activeTheme = localStorage.getItem('mapster_theme') || 'dark';
       map = new google.maps.Map(document.getElementById('opt-map'), {
         center: { lat: -34.6037, lng: -58.3816 },
-        zoom: 13,
+        zoom: 12,
         styles: activeTheme === 'dark' ? DARK_MAP_STYLE : LIGHT_MAP_STYLE,
         disableDefaultUI: true,
         zoomControl: true,
@@ -1234,11 +1234,19 @@
         filtered.forEach(w => selectedStoreIds.add(String(w.warehouse_id).trim()));
 
         if (map) {
-          const b = new google.maps.LatLngBounds();
-          filtered.forEach(w => {
-            if (w.lat && w.lng) b.extend(new google.maps.LatLng(Number(w.lat), Number(w.lng)));
-          });
-          map.fitBounds(b);
+          if (filtered.length === 1) {
+            map.panTo({ lat: Number(filtered[0].lat), lng: Number(filtered[0].lng) });
+            map.setZoom(12.5);
+          } else {
+            const b = new google.maps.LatLngBounds();
+            filtered.forEach(w => {
+              if (w.lat && w.lng) b.extend(new google.maps.LatLng(Number(w.lat), Number(w.lng)));
+            });
+            map.fitBounds(b);
+            google.maps.event.addListenerOnce(map, 'idle', () => {
+              if (map.getZoom() > 13) map.setZoom(12.5);
+            });
+          }
         }
       }
 
@@ -1338,19 +1346,94 @@
       const w = allWarehouses.find(s => String(s.warehouse_id).trim() === String(whId).trim());
       if (w && map) {
         map.panTo({ lat: Number(w.lat), lng: Number(w.lng) });
-        map.setZoom(14);
+        map.setZoom(13.5);
       }
     }
 
-    function toggleBottomSheet() {
+    function centerMapOnSelected() {
+      if (!map) return;
+      const activeStores = allWarehouses.filter(w => selectedStoreIds.has(String(w.warehouse_id).trim()));
+      if (activeStores.length === 0) return;
+
+      if (activeStores.length === 1) {
+        map.panTo({ lat: Number(activeStores[0].lat), lng: Number(activeStores[0].lng) });
+        map.setZoom(12.5);
+      } else {
+        const b = new google.maps.LatLngBounds();
+        activeStores.forEach(w => {
+          if (w.lat && w.lng) b.extend(new google.maps.LatLng(Number(w.lat), Number(w.lng)));
+        });
+        map.fitBounds(b);
+        google.maps.event.addListenerOnce(map, 'idle', () => {
+          if (map.getZoom() > 13) map.setZoom(12.5);
+        });
+      }
+    }
+
+    function toggleBottomSheet(forceState) {
       const sheet = document.getElementById('bottom-sheet');
       const icon = document.getElementById('sheet-toggle-icon');
       if (!sheet) return;
-      sheet.classList.toggle('expanded');
-      sheet.classList.toggle('collapsed');
+
+      if (forceState !== undefined) {
+        if (forceState) {
+          sheet.classList.add('expanded');
+          sheet.classList.remove('collapsed');
+        } else {
+          sheet.classList.remove('expanded');
+          sheet.classList.add('collapsed');
+        }
+      } else {
+        sheet.classList.toggle('expanded');
+        sheet.classList.toggle('collapsed');
+      }
+
       const isExp = sheet.classList.contains('expanded');
       if (icon) icon.textContent = isExp ? '▼ Ocultar' : '▲ Desplegar Almacenes';
     }
+
+    // ── ATAJOS DE TECLADO (SHORTCUTS) ──
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) {
+        return;
+      }
+
+      if (e.key === 'w' || e.key === 'W') {
+        toggleBottomSheet(true);
+      } else if (e.key === 'q' || e.key === 'Q') {
+        toggleBottomSheet(false);
+      } else if (e.key === 'e' || e.key === 'E') {
+        centerMapOnSelected();
+        showToast('Mapa centrado en tiendas seleccionadas', 'info');
+      } else if (e.key === 'r' || e.key === 'R') {
+        toggleRingsLayer();
+      } else if (e.key === 't' || e.key === 'T') {
+        startBeforeAfterComparison();
+      } else if (e.key === '1') {
+        setOptMapLayer('before');
+        showToast('Vista: Shapes Reales Actuales', 'info');
+      } else if (e.key === '2') {
+        setOptMapLayer('after');
+        showToast('Vista: Propuesta Optimizada', 'info');
+      } else if (e.key === 'a' || e.key === 'A') {
+        const toggle = document.getElementById('opt-viewport-toggle');
+        if (toggle) {
+          toggle.checked = !toggle.checked;
+          toggleOptViewport(toggle.checked);
+        }
+      } else if (e.key === '/') {
+        const input = document.getElementById('whs-search-input');
+        if (input) {
+          e.preventDefault();
+          input.focus();
+          input.select();
+        }
+      } else if (e.key === 'Escape') {
+        if (isPulseActive) stopBeforeAfterComparison();
+        toggleBottomSheet(false);
+      }
+    });
 
     // ── DIBUJO DE SHAPES REALES EN EL MAPA (CERO CÍRCULOS) ──
     function drawCurrentMapLayers() {
