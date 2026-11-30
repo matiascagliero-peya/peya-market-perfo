@@ -60,4 +60,18 @@ Esta estructura divide el repositorio de queries en 4 grandes bloques dentro de 
 ---
 
 ## 📖 4. Glosario
-> **Propósito:** Catálogo canónico de métricas por Chapter, sincronizado con la Unidad Compartida de Google Drive.
+> **Propósito:** Catálogo canónico y diccionario transversal del ecosistema PeYa Market, dividido en dos grandes módulos:
+
+- **`1. Glosario de Métricas/`**:
+  - Catálogo canónico de más de 300 métricas organizadas en los 6 Capítulos Oficiales (`1. Demand Stimulation`, `2. Usuarios`, `3. Assortment, Pricing & Promo`, `4. Operational Excellence`, `6. Otros` y `7. Métricas Pendientes`).
+  - Cada métrica cuenta con su ficha técnica `.sql` con definición, fórmula matemática, enlace a Sheets y resultado verificado en BigQuery.
+  - Incluye `GLOSARIO_METRICAS_OKRS.md` y `Glosario general de métricas - Performance.csv` (fuente para la app web del Data Hub).
+
+- **`2. Glosario de Reportes/`**:
+  - Mapeo estructurado de todos los reportes, dashboards y planillas del negocio con las métricas oficiales que contiene cada uno.
+  - **`GLOSARIO_REPORTES.md`**: Índice maestro de reportes del ecosistema.
+  - **`1. OKRs Mensual.md`**: Desglose exhaustivo de las más de 300 métricas contenidas a lo largo de las 14 hojas/módulos del reporte maestro (`0 - Orders`, `1 - OPS Data`, `4 - Users`, `14 - UF Data`, `21 - Double Ya Data`, etc.).
+  - **`2. OKRs Weekly.md`**: Métricas de pacing semanal de pedidos, GMV, usuarios y operaciones.
+  - **`3. Daily Report & WHS Alerts.md`**: Métricas de monitoreo diario y alertas a nivel tienda.
+  - **`4. User 360 & Frank.md`**: Métricas de ciclo de vida, retención y cohortes L1/L2.
+  - **`5. All-Map (Mapster).md`**: Métricas geoespaciales y de penetración en polígonos.

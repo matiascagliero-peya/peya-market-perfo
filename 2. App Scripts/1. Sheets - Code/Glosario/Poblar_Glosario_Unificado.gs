@@ -288,3 +288,193 @@ function poblarGlosarioUnificado() {
   Logger.log("✅ Proceso completado. Total métricas: " + metricCounterGlobal);
   Logger.log("   - Todas las filas con altura exacta y uniforme de 22px.");
 }
+
+/**
+ * POBLAR GLOSARIO DE REPORTES (Página 2 del Spreadsheet)
+ * Construye la pestaña "1. Glosario de reportes" mapeando cada reporte y dashboard
+ * con todas las métricas que contiene, vinculadas exactamente con el Glosario de Métricas.
+ */
+function poblarGlosarioReportes() {
+  Logger.log("=== INICIANDO CONSTRUCCIÓN DEL GLOSARIO DE REPORTES ===");
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const nombrePestana = "1. Glosario de reportes";
+
+  // 1. Resetear o crear la pestaña de destino
+  let sheet = ss.getSheetByName(nombrePestana);
+  if (sheet) {
+    sheet.clear();
+    try {
+      const lastRow = sheet.getMaxRows();
+      sheet.getRange(1, 1, lastRow, 1).shiftRowGroupDepth(-8);
+    } catch (e) {}
+  } else {
+    sheet = ss.insertSheet(nombrePestana, 1);
+  }
+
+  // 2. Encabezados de la tabla (10 columnas estructuradas)
+  const headers = [
+    "Reporte", "Hoja / Vista", "ID Métrica", "Métrica", "Capítulo",
+    "Base SQL / Archivo Fuente", "Tipo de Métrica", "Fórmula / Lógica",
+    "Definición Operativa", "Link al Reporte"
+  ];
+  sheet.appendRow(headers);
+
+  const headerRange = sheet.getRange(1, 1, 1, headers.length);
+  headerRange.setBackground("#202124")
+             .setFontColor("#FFFFFF")
+             .setFontWeight("bold")
+             .setHorizontalAlignment("center")
+             .setVerticalAlignment("middle");
+  sheet.setRowHeight(1, 26);
+
+  // 3. Buscar el archivo CSV de reportes en Google Drive
+  let csvData = null;
+  const carpetas = DriveApp.getFoldersByName("2. Glosario de Reportes");
+  if (carpetas.hasNext()) {
+    const carpeta = carpetas.next();
+    const archivos = carpeta.getFilesByName("Glosario general de reportes - Performance.csv");
+    if (archivos.hasNext()) {
+      csvData = Utilities.parseCsv(archivos.next().getBlob().getDataAsString("UTF-8"));
+    }
+  }
+
+  // Fallback si no está en la subcarpeta: buscar en la raíz de Glosario
+  if (!csvData) {
+    const carpetasRaiz = DriveApp.getFoldersByName("Glosario");
+    if (carpetasRaiz.hasNext()) {
+      const archivos = carpetasRaiz.next().getFilesByName("Glosario general de reportes - Performance.csv");
+      if (archivos.hasNext()) {
+        csvData = Utilities.parseCsv(archivos.next().getBlob().getDataAsString("UTF-8"));
+      }
+    }
+  }
+
+  if (!csvData || csvData.length <= 1) {
+    Logger.log("⚠️ No se pudo leer el archivo CSV en Drive. Verificando...");
+    SpreadsheetApp.getUi().alert("No se encontró 'Glosario general de reportes - Performance.csv' en Google Drive.");
+    return;
+  }
+
+  // Quitar fila de encabezado del CSV
+  const dataRows = csvData.slice(1);
+
+  // 4. Escribir filas con agrupaciones por reporte
+  const colorFondo1 = "#FFFFFF";
+  const colorFondo2 = "#F8F9FA";
+
+  const reportBanners = {
+    "OKRs Mensual": { color: "#D2E3FC", title: "OKRS MENSUAL (UPDATE - OKRS MONTHLY 26)" },
+    "OKRs Weekly": { color: "#CEEAD6", title: "OKRS WEEKLY (UPDATE - OKRS WEEKLY 26)" },
+    "Daily Report & WHS Alerts": { color: "#FEF7E0", title: "DAILY REPORT & WHS PERFORMANCE ALERTS" },
+    "User 360 & Frank": { color: "#E8D0F8", title: "USER 360 & CICLO DE VIDA (FRANK DE MATÍAS)" },
+    "All-Map (Mapster)": { color: "#FAD2CF", title: "ALL-MAP (MAPSTER) — ANÁLISIS GEOESPACIAL" }
+  };
+
+  const currentReports = {};
+  dataRows.forEach(row => {
+    const rep = row[0];
+    if (!currentReports[rep]) currentReports[rep] = [];
+    currentReports[rep].push(row);
+  });
+
+  Object.keys(currentReports).forEach(repName => {
+    const rowsGroup = currentReports[repName];
+    const bannerConfig = reportBanners[repName] || { color: "#E0E0E0", title: repName.toUpperCase() };
+
+    // Fila banner del reporte
+    const bannerCells = new Array(headers.length).fill("");
+    bannerCells[0] = bannerConfig.title;
+    sheet.appendRow(bannerCells);
+
+    const bannerRow = sheet.getLastRow();
+    sheet.getRange(bannerRow, 1, 1, headers.length)
+         .setBackground(bannerConfig.color)
+         .setFontWeight("bold")
+         .setFontColor("#202124")
+         .setVerticalAlignment("middle");
+    sheet.setRowHeight(bannerRow, 24);
+
+    // Escribir las filas de este reporte
+    const startDataRow = sheet.getLastRow() + 1;
+    sheet.getRange(startDataRow, 1, rowsGroup.length, headers.length).setValues(rowsGroup);
+
+    // Fondos zebra
+    const backgrounds = [];
+    for (let r = 0; r < rowsGroup.length; r++) {
+      backgrounds.push(new Array(headers.length).fill(r % 2 === 0 ? colorFondo1 : colorFondo2));
+    }
+    sheet.getRange(startDataRow, 1, rowsGroup.length, headers.length).setBackgrounds(backgrounds);
+
+    // Agrupar filas bajo el banner
+    try {
+      sheet.getRange(startDataRow, 1, rowsGroup.length, 1).shiftRowGroupDepth(1);
+    } catch (e) {}
+  });
+
+  // Configurar toggle position
+  try {
+    sheet.setRowGroupControlTogglePosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
+  } catch (e) {}
+
+  // 5. Formateo de la tabla completa
+  const totalRows = sheet.getLastRow();
+  if (totalRows > 1) {
+    const fullRange = sheet.getRange(1, 1, totalRows, headers.length);
+    fullRange.setVerticalAlignment("middle")
+             .setHorizontalAlignment("center")
+             .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP)
+             .setBorder(true, true, true, true, true, true, "#E0E0E0", SpreadsheetApp.BorderStyle.SOLID);
+
+    sheet.setRowHeights(2, totalRows - 1, 24);
+  }
+
+  // Fijar fila 1 y anchos óptimos
+  sheet.setFrozenRows(1);
+  sheet.autoResizeColumns(1, headers.length);
+  sheet.setColumnWidth(1, 180); // Reporte
+  sheet.setColumnWidth(2, 160); // Hoja / Vista
+  sheet.setColumnWidth(3, 80);  // ID Métrica
+  sheet.setColumnWidth(4, 220); // Métrica
+  sheet.setColumnWidth(5, 180); // Capítulo
+  sheet.setColumnWidth(6, 220); // Base SQL
+  sheet.setColumnWidth(7, 130); // Tipo
+  sheet.setColumnWidth(8, 240); // Fórmula
+  sheet.setColumnWidth(9, 280); // Definición
+  sheet.setColumnWidth(10, 200); // Link
+
+  // Limpiar filas y columnas sobrantes
+  const maxCols = sheet.getMaxColumns();
+  if (maxCols > headers.length) {
+    sheet.deleteColumns(headers.length + 1, maxCols - headers.length);
+  }
+
+  const lastRow = sheet.getLastRow();
+  const maxRows = sheet.getMaxRows();
+  if (maxRows > lastRow) {
+    sheet.deleteRows(lastRow + 1, maxRows - lastRow);
+  }
+
+  Logger.log("✅ Glosario de Reportes completado con éxito. Filas escritas: " + dataRows.length);
+}
+
+/**
+ * Menú contextual al abrir el Spreadsheet
+ */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu("📖 Glosario PeYa Market")
+    .addItem("1. Actualizar Página 1 (Glosario de Métricas)", "poblarGlosarioUnificado")
+    .addItem("2. Actualizar Página 2 (Glosario de Reportes)", "poblarGlosarioReportes")
+    .addSeparator()
+    .addItem("⚡ Actualizar Ambas Páginas", "poblarTodoElGlosario")
+    .addToUi();
+}
+
+/**
+ * Ejecuta ambas funciones secuencialmente
+ */
+function poblarTodoElGlosario() {
+  poblarGlosarioUnificado();
+  poblarGlosarioReportes();
+  SpreadsheetApp.getUi().alert("✅ Ambas páginas del Glosario han sido actualizadas con éxito.");
+}
