@@ -705,16 +705,6 @@
     <!-- Panel Lateral Analítico -->
     <div class="opt-panel">
 
-      <!-- Pestañas del Panel: 1. Estado Actual | 2. Propuesta Optimizada -->
-      <div class="panel-tabs-header">
-        <button type="button" id="tab-btn-current" class="panel-tab-btn active" onclick="switchPanelTab('current')">
-          1. Estado Actual (Shapes Reales)
-        </button>
-        <button type="button" id="tab-btn-proposal" class="panel-tab-btn" onclick="switchPanelTab('proposal')">
-          2. Propuesta de Rebalanceo
-        </button>
-      </div>
-
       <!-- Cuerpo del Panel -->
       <div class="panel-content-body">
 
@@ -1024,9 +1014,10 @@
           .withSuccessHandler((polygonsData) => {
             if (polygonsData && Array.isArray(polygonsData)) {
               polygonsData.forEach(p => {
-                if (p && p.warehouse_id) {
-                  STORE_POLYGONS_CACHE.set(String(p.warehouse_id).trim(), p);
+                if (p) {
+                  if (p.warehouse_id) STORE_POLYGONS_CACHE.set(String(p.warehouse_id).trim(), p);
                   if (p.real_id) STORE_POLYGONS_CACHE.set(String(p.real_id).trim(), p);
+                  if (p.warehouse_name) STORE_POLYGONS_CACHE.set(String(p.warehouse_name).trim().toLowerCase(), p);
                 }
               });
             }
@@ -1038,13 +1029,16 @@
             if (statusLabel) statusLabel.textContent = 'Shapes Reales de Google Sheets';
             if (callback) callback();
           })
-          .getWarehousesPolygons(missing, '2026-10-01');
+          .getWarehousesPolygons(missing, '');
       }
     }
 
     function getStorePolygonCoords(w) {
       const normId = String(w.warehouse_id).trim();
-      const pData = STORE_POLYGONS_CACHE.get(normId);
+      const normName = String(w.warehouse_name || '').trim().toLowerCase();
+      const pData = STORE_POLYGONS_CACHE.get(normId) || 
+                    STORE_POLYGONS_CACHE.get(normName) ||
+                    (w.real_id && STORE_POLYGONS_CACHE.get(String(w.real_id).trim()));
       if (pData) {
         if (selectedPartnerFilter !== 'ALL' && pData.partners_detail && Array.isArray(pData.partners_detail)) {
           const matchP = pData.partners_detail.find(p => {
@@ -1425,6 +1419,14 @@
     }
 
     function setOptMapLayer(layer) {
+      if (layer === 'after') {
+        // Al tocar Propuesta Optimizada, calcular automáticamente el rebalanceo si aún no fue calculado
+        if (!calculatedProposal || !calculatedProposal.stores || calculatedProposal.stores.length === 0) {
+          executeTerritorialRebalance();
+          return;
+        }
+      }
+
       currentMapLayer = layer;
       document.getElementById('btn-show-before')?.classList.toggle('active', layer === 'before');
       document.getElementById('btn-show-after')?.classList.toggle('active-emerald', layer === 'after');
@@ -1432,9 +1434,15 @@
       const statusLabel = document.getElementById('opt-map-status-label');
       if (statusLabel) {
         statusLabel.textContent = layer === 'before' 
-          ? 'Shapes Reales de Google Sheets' 
+          ? 'Shapes Reales Actuales' 
           : 'Propuesta Optimizada de Rebalanceo';
       }
+
+      // Sincronizar automáticamente el panel analítico sin pestañas duplicadas
+      const vCur = document.getElementById('tab-view-current');
+      if (vCur) vCur.style.display = (layer === 'before') ? 'block' : 'none';
+      const vProp = document.getElementById('tab-view-proposal');
+      if (vProp) vProp.style.display = (layer === 'after') ? 'block' : 'none';
 
       drawCurrentMapLayers();
     }

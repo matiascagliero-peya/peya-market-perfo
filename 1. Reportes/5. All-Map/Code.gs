@@ -589,12 +589,22 @@ function fetchWhsDataFromSheetsApi() {
         wh.main_partner_orders = partnerOrders;
         if (partnerGeojson) wh.geojson = partnerGeojson;
         if (partnerCoverageKm2) wh.coverage_area_km2 = partnerCoverageKm2;
+      } else if (!wh.geojson && partnerGeojson) {
+        wh.geojson = partnerGeojson;
+        if (partnerCoverageKm2 && !wh.coverage_area_km2) wh.coverage_area_km2 = partnerCoverageKm2;
       }
     }
   }
 
   const result = Array.from(warehouseGroups.values());
   result.forEach(w => {
+    if (!w.geojson && w.partners_detail && w.partners_detail.length > 0) {
+      const pShape = w.partners_detail.find(p => p.shape_geojson || p.geojson);
+      if (pShape) {
+        w.geojson = pShape.shape_geojson || pShape.geojson;
+        if (!w.coverage_area_km2 && pShape.coverage_area_km2) w.coverage_area_km2 = pShape.coverage_area_km2;
+      }
+    }
     if (w.partners_detail && w.partners_detail.length > 0) {
       w.all_partners_display = w.partners_detail.map(p => {
         const idTag = p.partner_id ? ` [ID: ${p.partner_id}${p.is_main ? ' - Principal' : ''}]` : '';
@@ -1822,15 +1832,17 @@ function getWarehousesPolygons(warehouseIds, monthDate) {
   function findMatchingTargetId(r) {
     const rId = String(r.warehouse_id || '').trim();
     const rName = String(r.warehouse_name || '').trim();
+    const rNameLower = rName.toLowerCase();
     
     if (pendingIds.has(rId)) return rId;
     if (pendingIds.has(rName)) return rName;
 
     for (let target of pendingIds) {
-      if (rId && (target === rId || target.startsWith(rId + '_') || target.includes('_' + rId + '_') || target.endsWith('_' + rId))) {
+      const tLower = target.toLowerCase();
+      if (rId && (target === rId || target.startsWith(rId + '_') || target.includes('_' + rId + '_') || target.endsWith('_' + rId) || rId.includes(target) || target.includes(rId))) {
         return target;
       }
-      if (rName && (target.toLowerCase() === rName.toLowerCase())) {
+      if (rName && (tLower === rNameLower || tLower.includes(rNameLower) || rNameLower.includes(tLower))) {
         return target;
       }
     }
