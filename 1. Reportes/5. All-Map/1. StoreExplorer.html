@@ -368,6 +368,22 @@
           </button>
         </div>
 
+        <!-- Toggle Cable de Corriente / Borde Animado con Dirección -->
+        <div class="toolbar-row has-shortcut-tip" onclick="toggleBoundaryCableVisibility()">
+          <span>Borde Corriente (Cable)</span>
+          <label class="toggle-switch" onclick="event.stopPropagation()">
+            <input type="checkbox" id="boundary-cable-toggle" checked onchange="toggleBoundaryCableVisibility(this.checked)">
+            <span class="slider"></span>
+          </label>
+          <div class="shortcut-tip-box tip-left">
+            <div class="shortcut-tip-header">
+              <span class="shortcut-tip-title">Borde Corriente Eléctrica</span>
+              <kbd class="shortcut-kbd">B</kbd>
+            </div>
+            <div class="shortcut-tip-desc">Presioná <b>B</b> para alternar la línea perimetral animada que recorre el borde de los almacenes como corriente eléctrica direccional.</div>
+          </div>
+        </div>
+
         <!-- Toggle Ver Shapes Consultados (Biblioteca Comunitaria) -->
         <div class="toolbar-row has-shortcut-tip" onclick="toggleSharedShapesVisibility()">
           <span>Shapes Consultados (<span id="shared-shapes-count-badge">0</span>)</span>

@@ -627,6 +627,9 @@
 
     function removePolygonsForWarehouse(whId) {
       const normId = String(whId).trim();
+      if (typeof removeBoundaryCableForWarehouse === 'function') {
+        removeBoundaryCableForWarehouse(normId);
+      }
       
       const entry = activePolygonsMap.get(normId);
       if (entry) {
@@ -1538,6 +1541,8 @@
         toggleRingsVisibility();
       } else if (e.key === 'g' || e.key === 'G') {
         toggleGridVisibility();
+      } else if (e.key === 'b' || e.key === 'B') {
+        toggleBoundaryCableVisibility();
       } else if (e.key === 's' || e.key === 'S') {
         toggleSharedShapesVisibility();
       } else if (e.key === 'd' || e.key === 'D') {
@@ -6039,6 +6044,144 @@
           activePartner: activePartnerObj,
           coverageAreaKm2: activeAreaKm2
         });
+        createBoundaryCableForWarehouse(pId, coords, '#00f0ff');
+      }
+    }
+
+    // ============================================================
+    // CABLE ELÉCTRICO CON CORRIENTE & FRONTERAS ANIMADAS (BORDER FLOW)
+    // Línea animada que recorre el perímetro de almacenes como un cable
+    // ============================================================
+    var boundaryCablePolylines = new Map(); // whId -> google.maps.Polyline
+    var boundaryAnimationTimer = null;
+    var isBoundaryCableActive = true;
+    var boundaryAnimOffset = 0;
+
+    function createBoundaryCableForWarehouse(whId, coords, strokeColor = '#00f0ff') {
+      if (!map || !coords || coords.length < 3) return;
+      const normId = String(whId).trim();
+
+      removeBoundaryCableForWarehouse(normId);
+      if (!isBoundaryCableActive) return;
+
+      const closedPath = coords.map(pt => ({ lat: Number(pt.lat), lng: Number(pt.lng) }));
+      if (closedPath.length > 0) {
+        const first = closedPath[0];
+        const last = closedPath[closedPath.length - 1];
+        if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
+          closedPath.push({ lat: first.lat, lng: first.lng });
+        }
+      }
+
+      const arrowSymbol = {
+        path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+        scale: 2.3,
+        strokeColor: '#ffffff',
+        fillColor: strokeColor,
+        fillOpacity: 1.0,
+        strokeWeight: 1.2
+      };
+
+      const cablePoly = new google.maps.Polyline({
+        path: closedPath,
+        strokeColor: strokeColor,
+        strokeOpacity: 0.90,
+        strokeWeight: 3.5,
+        map: map,
+        zIndex: 42,
+        clickable: false,
+        icons: [
+          {
+            icon: arrowSymbol,
+            offset: '0%',
+            repeat: '28px'
+          }
+        ]
+      });
+
+      boundaryCablePolylines.set(normId, cablePoly);
+      startBoundaryCableAnimation();
+    }
+
+    function removeBoundaryCableForWarehouse(whId) {
+      const normId = String(whId).trim();
+      const poly = boundaryCablePolylines.get(normId);
+      if (poly) {
+        poly.setMap(null);
+        google.maps.event.clearInstanceListeners(poly);
+        boundaryCablePolylines.delete(normId);
+      }
+    }
+
+    function clearBoundaryCablePolylines() {
+      boundaryCablePolylines.forEach(poly => {
+        if (poly) {
+          poly.setMap(null);
+          google.maps.event.clearInstanceListeners(poly);
+        }
+      });
+      boundaryCablePolylines.clear();
+      stopBoundaryCableAnimation();
+    }
+
+    function startBoundaryCableAnimation() {
+      if (boundaryAnimationTimer) return;
+
+      const arrowSymbol = {
+        path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+        scale: 2.5,
+        strokeColor: '#ffffff',
+        fillColor: '#00ffff',
+        fillOpacity: 1.0,
+        strokeWeight: 1.2
+      };
+
+      boundaryAnimationTimer = setInterval(() => {
+        if (!isBoundaryCableActive || boundaryCablePolylines.size === 0) return;
+        boundaryAnimOffset = (boundaryAnimOffset + 1.8) % 100;
+
+        const offsetStr = boundaryAnimOffset.toFixed(1) + '%';
+        boundaryCablePolylines.forEach(poly => {
+          if (poly && poly.getMap()) {
+            poly.set('icons', [
+              {
+                icon: arrowSymbol,
+                offset: offsetStr,
+                repeat: '26px'
+              }
+            ]);
+          }
+        });
+      }, 35);
+    }
+
+    function stopBoundaryCableAnimation() {
+      if (boundaryAnimationTimer) {
+        clearInterval(boundaryAnimationTimer);
+        boundaryAnimationTimer = null;
+      }
+    }
+
+    function toggleBoundaryCableVisibility(force) {
+      if (force !== undefined) {
+        isBoundaryCableActive = force;
+      } else {
+        isBoundaryCableActive = !isBoundaryCableActive;
+      }
+
+      const toggle = document.getElementById('boundary-cable-toggle');
+      if (toggle) toggle.checked = isBoundaryCableActive;
+
+      if (!isBoundaryCableActive) {
+        clearBoundaryCablePolylines();
+        showToast('Línea de corriente perimetral desactivada', 'info');
+      } else {
+        activePolygonsMap.forEach((entry, normId) => {
+          if (entry && entry.coords) {
+            createBoundaryCableForWarehouse(normId, entry.coords, '#00f0ff');
+          }
+        });
+        showToast('Línea de corriente (Cable con dirección) activada', 'success');
       }
     }
 
@@ -6799,6 +6942,16 @@
       // 5. Si los recuadros / cuadrantes están activos, dibujarlos
       if (isGridVisible) {
         drawGridOnMap();
+      }
+
+      // 6. Asegurar que las líneas perimetrales (cables de corriente con dirección) estén activas
+      if (isBoundaryCableActive) {
+        activePolygonsMap.forEach((entry, normId) => {
+          if (entry && entry.coords && !boundaryCablePolylines.has(normId)) {
+            createBoundaryCableForWarehouse(normId, entry.coords, '#00f0ff');
+          }
+        });
+        startBoundaryCableAnimation();
       }
 
       const selectedStores = allWarehouses.filter(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
@@ -12752,6 +12905,14 @@
         disputePolygons.forEach(p => p.setMap(null));
         disputePolygons = [];
         if (disputeInfoWindow) disputeInfoWindow.close();
+        if (typeof boundaryCablePolylines !== 'undefined') {
+          boundaryCablePolylines.forEach((poly, k) => {
+            if (String(k).startsWith('dispute_')) {
+              poly.setMap(null);
+              boundaryCablePolylines.delete(k);
+            }
+          });
+        }
         showToast('Zonas de Solapamiento desactivadas', 'info');
         return;
       }
