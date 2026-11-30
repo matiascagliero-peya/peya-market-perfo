@@ -6096,11 +6096,11 @@
       const isGreen = (boundaryCableTheme === 'green');
       return {
         path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-        scale: 4.5, // Grosor y tamaño máximo
+        scale: 2.0, // Trazo estilizado, fino y delicado
         strokeColor: isGreen ? '#000000' : '#ffffff',
-        fillColor: isGreen ? '#00ff44' : '#ff0038',
+        fillColor: isGreen ? '#00ff66' : '#ff0038',
         fillOpacity: 1.0,
-        strokeWeight: 2.0
+        strokeWeight: 1.0
       };
     }
 
@@ -6116,7 +6116,7 @@
           btn.style.color = '#ff0038';
         }
       }
-      showToast(`Cable perimetral: Negro y ${boundaryCableTheme === 'green' ? 'Verde Neón' : 'Rojo PeYa'} (Grosor Máximo)`, 'info');
+      showToast(`Cable perimetral delicado: Negro y ${boundaryCableTheme === 'green' ? 'Verde Neón' : 'Rojo PeYa'}`, 'info');
 
       // Actualizar inmediatamente los iconos en las polilíneas activas
       const arrowSymbol = getBoundaryCableArrowSymbol();
@@ -6127,7 +6127,7 @@
             {
               icon: arrowSymbol,
               offset: offsetStr,
-              repeat: '36px'
+              repeat: '26px'
             }
           ]);
         }
@@ -6219,9 +6219,9 @@
 
       const cablePoly = new google.maps.Polyline({
         path: closedPath,
-        strokeColor: '#000000', // Base de cable negro sólido
-        strokeOpacity: 1.0,
-        strokeWeight: 7.5, // Grosor máximo
+        strokeColor: '#000000', // Base de cable negro fino y estilizado
+        strokeOpacity: 0.85,
+        strokeWeight: 2.2, // Línea delicada y elegante
         map: map,
         zIndex: 200, // Máxima prioridad por encima de polígonos (25-90) y grillas (80)
         clickable: false,
@@ -6229,7 +6229,7 @@
           {
             icon: arrowSymbol,
             offset: '0%',
-            repeat: '36px'
+            repeat: '26px'
           }
         ]
       });
@@ -6264,7 +6264,7 @@
 
       boundaryAnimationTimer = setInterval(() => {
         if (!isBoundaryCableActive || boundaryCablePolylines.size === 0) return;
-        boundaryAnimOffset = (boundaryAnimOffset + 2.0) % 100;
+        boundaryAnimOffset = (boundaryAnimOffset + 1.8) % 100;
 
         const offsetStr = boundaryAnimOffset.toFixed(1) + '%';
         const arrowSymbol = getBoundaryCableArrowSymbol();
@@ -6275,7 +6275,7 @@
               {
                 icon: arrowSymbol,
                 offset: offsetStr,
-                repeat: '36px'
+                repeat: '26px'
               }
             ]);
           }
