@@ -351,6 +351,44 @@ function buildHtml() {
               if (self._success) self._success(filtered);
             }, 10);
           },
+          calculateUsersInGridCells: function(payload) {
+            const self = this;
+            setTimeout(() => {
+              const cellsData = {};
+              (payload.cells || []).forEach(c => {
+                const pUsers = Math.floor(Math.random() * 250) + 40;
+                const dUsers = Math.floor(pUsers * 0.28);
+                const ords = Math.floor(dUsers * 2.7);
+                cellsData[c.id] = {
+                  total_users: pUsers,
+                  peya_users: pUsers,
+                  dmart_users: dUsers,
+                  plus_users: Math.floor(pUsers * 0.22),
+                  total_orders: ords,
+                  total_gmv: ords * 17.5,
+                  penetration_pct: ((dUsers / pUsers) * 100).toFixed(1),
+                  frequency: (ords / dUsers).toFixed(1),
+                  afv: '17.5',
+                  avg_dt: (14 + Math.random() * 8).toFixed(1),
+                  seamless_pct: '92.5'
+                };
+              });
+              if (self._success) {
+                self._success({
+                  success: true,
+                  cellsData: cellsData,
+                  bytesProcessed: 765470720,
+                  monthBytesProcessed: 1530941440
+                });
+              }
+            }, 300);
+          },
+          estimateGridUsersBytes: function() {
+            const self = this;
+            setTimeout(() => {
+              if (self._success) self._success({ success: true, bytesProcessed: 765470720 });
+            }, 50);
+          },
           logMapsterTelemetry: function() {},
           logBatchButtonClicks: function() {},
           fetchDeferredWeatherForDate: function() {

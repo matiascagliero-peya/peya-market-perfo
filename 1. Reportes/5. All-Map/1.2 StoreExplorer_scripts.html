@@ -3340,7 +3340,7 @@
     function showHoverCardForRing(w, ringLabel, ringColor, latLng, sector = null) {
       if (!map || !w) return;
 
-      const strokeCol = ringColor || '#ea044e';
+      const pos = getWarehousePosition(w);
 
       // Garantía: Si allRingsData no tiene filas de cuadrantes para Martínez, inyectar el dataset oficial precalculado de BigQuery
       const cStore = cleanStoreKey(w.warehouse_name) || cleanStoreKey(w.warehouse_id);
@@ -3351,12 +3351,29 @@
         }
       }
 
-      const pos = getWarehousePosition(w);
+      // ── CÁLCULO DINÁMICO EN VIVO DE ANILLO Y CUADRANTE SEGÚN LA POSICIÓN EXACTA DEL CURSOR ──
+      let actualRingLabel = ringLabel;
+      let actualRingColor = ringColor || '#ea044e';
 
-      // Si sector no fue suministrado por el polígono, deducirlo matemáticamente a partir del cursor y el centro del almacén
-      if (!sector && pos && latLng) {
+      if (pos && latLng) {
         const latVal = typeof latLng.lat === 'function' ? latLng.lat() : latLng.lat;
         const lngVal = typeof latLng.lng === 'function' ? latLng.lng() : latLng.lng;
+        const dLat = (latVal - pos.lat) * 111.32;
+        const dLng = (lngVal - pos.lng) * 111.32 * Math.cos(pos.lat * Math.PI / 180);
+        const distKm = Math.sqrt(dLat * dLat + dLng * dLng);
+
+        let rIdx = 0;
+        if (distKm < 1.0) rIdx = 0;
+        else if (distKm < 2.0) rIdx = 1;
+        else if (distKm < 3.0) rIdx = 2;
+        else if (distKm < 4.0) rIdx = 3;
+        else if (distKm < 5.0) rIdx = 4;
+        else if (distKm < 6.5) rIdx = 5;
+        else rIdx = 6;
+
+        actualRingLabel = RING_LABELS[rIdx] || `${distKm.toFixed(1)} KM`;
+        actualRingColor = RING_COLORS[rIdx % RING_COLORS.length] || '#ea044e';
+
         const toRad = Math.PI / 180;
         const toDeg = 180 / Math.PI;
         const y = Math.sin((lngVal - pos.lng) * toRad) * Math.cos(latVal * toRad);
@@ -3382,6 +3399,9 @@
             : { key: 'O2', subKey: 'O2', name: 'Oeste (Norte)', cardinalKey: 'O', cardinalName: 'Oeste', startDeg: 270, endDeg: 315, urbanWeight: 0.61 };
         }
       }
+
+      const strokeCol = actualRingColor;
+      ringLabel = actualRingLabel;
 
       // ── DIVISIÓN 1 (SUPERIOR): TODO EL ANILLO CONCÉNTRICO (RADIO TOTAL 360°) ──
       let ringData = (allRingsData || []).find(r => matchStore(r, w) && matchRing(r.anillo || r.ringBase, ringLabel));
@@ -3515,66 +3535,66 @@
       const hasSheetData = Boolean(cardinalRow || allCardinalRowsInRing.length > 0);
       const isEst = !hasSheetData && Boolean(ringData && ringData.isHistoricalEstimate);
       const statusTag = hasSheetData
-        ? `<span style="font-size:7.5px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Sheets Precalculado</span>`
+        ? `<span style="font-size:8px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 5px; text-transform:uppercase;">Sheets Precalculado</span>`
         : (isEst
-          ? `<span style="font-size:7.5px; font-weight:800; color:#d97706; background:rgba(217,119,6,0.12); border:1px solid rgba(217,119,6,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Histórico</span>`
-          : `<span style="font-size:7.5px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Censo BQ</span>`);
+          ? `<span style="font-size:8px; font-weight:800; color:#d97706; background:rgba(217,119,6,0.12); border:1px solid rgba(217,119,6,0.3); border-radius:3px; padding:1px 5px; text-transform:uppercase;">Histórico</span>`
+          : `<span style="font-size:8px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 5px; text-transform:uppercase;">Censo BQ</span>`);
 
       const content = `
-        <div style="font-family:'Outfit',sans-serif; padding:9px 13px; width:335px; font-size:10.5px; background:${cardBg}; border-radius:7px; border:1.5px solid ${cardBorderCol}; box-shadow:0 10px 28px rgba(0,0,0,0.45);">
-          <!-- Cabecera Compacta -->
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
-            <span style="font-weight:800; color:${strokeCol}; font-size:10px; text-transform:uppercase; letter-spacing:0.4px;">
+        <div style="font-family:'Outfit',sans-serif; padding:12px 16px; width:385px; font-size:12px; background:${cardBg}; border-radius:8px; border:2px solid ${cardBorderCol}; box-shadow:0 12px 32px rgba(0,0,0,0.5);">
+          <!-- Cabecera Destacada -->
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <span style="font-weight:900; color:${strokeCol}; font-size:12.5px; text-transform:uppercase; letter-spacing:0.5px;">
               ${sector ? `${sector.name} [${subKey}]` : ringLabel}
             </span>
             ${statusTag}
           </div>
-          <div style="font-size:12px; font-weight:800; color:${cardTitleCol}; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-            ${w.warehouse_name || 'Almacén'} • <span style="font-weight:600; color:${cardMutedCol}; font-size:10px;">${ringLabel}</span>
+          <div style="font-size:14px; font-weight:800; color:${cardTitleCol}; margin-bottom:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+            ${w.warehouse_name || 'Almacén'} • <span style="font-weight:700; color:${strokeCol}; font-size:13px;">${ringLabel}</span>
           </div>
 
-          <!-- Matriz Compacta con Columnas Espaciadas y Legibles incluyendo Frecuencia -->
-          <table style="width:100%; border-collapse:collapse; margin-top:5px; font-family:'JetBrains Mono',monospace; font-size:9.5px;">
+          <!-- Matriz con Tipografía Grande, Espaciada y Números Nítidos -->
+          <table style="width:100%; border-collapse:collapse; margin-top:6px; font-family:'JetBrains Mono',monospace;">
             <thead>
-              <tr style="border-bottom:1px solid ${cardDividerCol}; color:${cardMutedCol}; font-size:7.5px; text-transform:uppercase;">
-                <th style="text-align:left; padding:2px 0; width:76px;">Nivel</th>
-                <th style="text-align:right; padding:2px 4px;">MAUs</th>
-                <th style="text-align:right; padding:2px 4px;">Dmart</th>
-                <th style="text-align:right; padding:2px 4px;">Pen%</th>
-                <th style="text-align:right; padding:2px 4px;">Órd</th>
-                <th style="text-align:right; padding:2px 0;">Freq</th>
+              <tr style="border-bottom:1.5px solid ${cardDividerCol}; color:${cardMutedCol}; font-size:10px; font-weight:800; text-transform:uppercase;">
+                <th style="text-align:left; padding:4px 0; width:115px;">Nivel</th>
+                <th style="text-align:right; padding:4px 4px;">Platform</th>
+                <th style="text-align:right; padding:4px 4px;">Dmart</th>
+                <th style="text-align:right; padding:4px 4px;">Pen%</th>
+                <th style="text-align:right; padding:4px 4px;">Órd</th>
+                <th style="text-align:right; padding:4px 0;">Freq</th>
               </tr>
             </thead>
             <tbody>
-              <tr style="color:${cardTitleCol}; border-bottom:1px solid rgba(255,255,255,0.05);">
-                <td style="padding:3px 0; color:#d97706; font-weight:700;">1. Anillo 360°</td>
-                <td style="text-align:right; padding:3px 4px;">${ringUsers.toLocaleString('es-AR')}</td>
-                <td style="text-align:right; padding:3px 4px; color:#ea044e;">${ringDmart.toLocaleString('es-AR')}</td>
-                <td style="text-align:right; padding:3px 4px; color:#10b981;">${ringPen}%</td>
-                <td style="text-align:right; padding:3px 4px; color:#6366f1;">${ringOrders.toLocaleString('es-AR')}</td>
-                <td style="text-align:right; padding:3px 0; color:#f59e0b; font-weight:700;">${ringFreq !== '—' ? `${ringFreq}x` : '—'}</td>
+              <tr style="color:${cardTitleCol}; border-bottom:1px solid rgba(255,255,255,0.06);">
+                <td style="padding:5px 0; color:#d97706; font-weight:800; font-size:11px;">1. Anillo 360°</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:800;">${ringUsers.toLocaleString('es-AR')}</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:800; color:#ea044e;">${ringDmart.toLocaleString('es-AR')}</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:800; color:#10b981;">${ringPen}%</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:800; color:#6366f1;">${ringOrders.toLocaleString('es-AR')}</td>
+                <td style="text-align:right; padding:5px 0; font-size:13px; color:#f59e0b; font-weight:800;">${ringFreq !== '—' ? `${ringFreq}x` : '—'}</td>
               </tr>
-              <tr style="color:${cardTitleCol}; border-bottom:1px solid rgba(255,255,255,0.05);">
-                <td style="padding:3px 0; color:#0284c7; font-weight:700;">2. Eje ${cardinalName}</td>
-                <td style="text-align:right; padding:3px 4px;">${cardUsers.toLocaleString('es-AR')}</td>
-                <td style="text-align:right; padding:3px 4px; color:#ea044e;">${cardDmart.toLocaleString('es-AR')}</td>
-                <td style="text-align:right; padding:3px 4px; color:#10b981;">${cardPen}%</td>
-                <td style="text-align:right; padding:3px 4px; color:#6366f1;">${cardOrders.toLocaleString('es-AR')}</td>
-                <td style="text-align:right; padding:3px 0; color:#f59e0b; font-weight:700;">${cardFreq !== '—' ? `${cardFreq}x` : '—'}</td>
+              <tr style="color:${cardTitleCol}; border-bottom:1px solid rgba(255,255,255,0.06);">
+                <td style="padding:5px 0; color:#0284c7; font-weight:800; font-size:11px;">2. Eje ${cardinalName}</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:800;">${cardUsers.toLocaleString('es-AR')}</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:800; color:#ea044e;">${cardDmart.toLocaleString('es-AR')}</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:800; color:#10b981;">${cardPen}%</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:800; color:#6366f1;">${cardOrders.toLocaleString('es-AR')}</td>
+                <td style="text-align:right; padding:5px 0; font-size:13px; color:#f59e0b; font-weight:800;">${cardFreq !== '—' ? `${cardFreq}x` : '—'}</td>
               </tr>
-              <tr style="background:rgba(234,4,78,0.08); font-weight:800;">
-                <td style="padding:3px 3px; color:#ea044e;">3. ${subKey} (Mitad)</td>
-                <td style="text-align:right; padding:3px 4px; color:${cardTitleCol};">${subUsers.toLocaleString('es-AR')}</td>
-                <td style="text-align:right; padding:3px 4px; color:#ea044e;">${subDmart.toLocaleString('es-AR')}</td>
-                <td style="text-align:right; padding:3px 4px; color:#10b981;">${subPen}%</td>
-                <td style="text-align:right; padding:3px 4px; color:#6366f1;">${subOrders.toLocaleString('es-AR')}</td>
-                <td style="text-align:right; padding:3px 0; color:#f59e0b; font-weight:700;">${subFreq !== '—' ? `${subFreq}x` : '—'}</td>
+              <tr style="background:rgba(234,4,78,0.10); font-weight:800;">
+                <td style="padding:5px 4px; color:#ea044e; font-weight:900; font-size:11px;">3. ${subKey} (${sector?.name || 'Mitad'})</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:900; color:${cardTitleCol};">${subUsers.toLocaleString('es-AR')}</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:900; color:#ea044e;">${subDmart.toLocaleString('es-AR')}</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:900; color:#10b981;">${subPen}%</td>
+                <td style="text-align:right; padding:5px 4px; font-size:13px; font-weight:900; color:#6366f1;">${subOrders.toLocaleString('es-AR')}</td>
+                <td style="text-align:right; padding:5px 0; font-size:13px; color:#f59e0b; font-weight:900;">${subFreq !== '—' ? `${subFreq}x` : '—'}</td>
               </tr>
             </tbody>
           </table>
 
-          <!-- Pie Compacto Espaciado -->
-          <div style="margin-top:5px; padding-top:4px; border-top:1px dashed ${cardDividerCol}; display:flex; justify-content:space-between; font-size:8px; color:${cardMutedCol}; font-family:'JetBrains Mono',monospace;">
+          <!-- Pie Destacado -->
+          <div style="margin-top:7px; padding-top:6px; border-top:1px dashed ${cardDividerCol}; display:flex; justify-content:space-between; font-size:10px; font-weight:700; color:${cardMutedCol}; font-family:'JetBrains Mono',monospace;">
             <span>Aporte: <b style="color:#ea044e;">${subCardMixPct}%</b> eje • <b>${subRingMixPct}%</b> anillo</span>
             <span>DT: <b style="color:#0284c7;">${dt} min</b></span>
           </div>
@@ -3608,39 +3628,7 @@
 
       // Si los anillos concéntricos están activos, cambiar la ventana de hover a la ventana de anillo de inmediato
       if (isRingsVisible) {
-        const pos = getWarehousePosition(w);
-        const wLat = pos ? pos.lat : Number(w.lat);
-        const wLng = pos ? pos.lng : Number(w.lng);
-        let distKm = 0;
-        const latVal = typeof latLng.lat === 'function' ? latLng.lat() : latLng.lat;
-        const lngVal = typeof latLng.lng === 'function' ? latLng.lng() : latLng.lng;
-        if (typeof google !== 'undefined' && google.maps && google.maps.geometry && google.maps.geometry.spherical) {
-          const dMeters = google.maps.geometry.spherical.computeDistanceBetween(
-            new google.maps.LatLng(wLat, wLng),
-            latLng
-          );
-          distKm = dMeters / 1000;
-        } else {
-          const dLat = (latVal - wLat) * Math.PI / 180;
-          const dLng = (lngVal - wLng) * Math.PI / 180;
-          const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-                    Math.cos(wLat * Math.PI / 180) * Math.cos(latVal * Math.PI / 180) *
-                    Math.sin(dLng/2) * Math.sin(dLng/2);
-          const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-          distKm = 6371 * c;
-        }
-
-        let ringIdx = 0;
-        if (distKm < 1.0) ringIdx = 0;
-        else if (distKm < 2.0) ringIdx = 1;
-        else if (distKm < 3.0) ringIdx = 2;
-        else if (distKm < 4.0) ringIdx = 3;
-        else ringIdx = 4;
-
-        const ringLabel = RING_LABELS[ringIdx] || `${ringIdx + 1} KM`;
-        const ringColor = RING_COLORS[ringIdx % RING_COLORS.length] || '#ea044e';
-
-        showHoverCardForRing(w, ringLabel, ringColor, latLng);
+        showHoverCardForRing(w, null, null, latLng);
         return;
       }
 
@@ -4617,6 +4605,33 @@
           renderUnifiedDateControls();
           return;
         }
+
+        const primary = document.getElementById('filter-month').value;
+        let allIdentical = true;
+        let checkedAny = false;
+
+        selectedWarehouseIds.forEach(id => {
+          const p1 = CLIENT_MEMORY_CACHE.polygons.get(`${id}__${primary}`);
+          const p2 = CLIENT_MEMORY_CACHE.polygons.get(`${id}__${monthDate}`);
+          if (p1 && p2 && p1.geojson && p2.geojson) {
+            checkedAny = true;
+            const c1 = extractPolygonCoordinates(p1.geojson);
+            const c2 = extractPolygonCoordinates(p2.geojson);
+            const diff = extractDifferencePolygons(c1, c2);
+            if (diff && diff.length > 0) {
+              allIdentical = false;
+            }
+          } else {
+            allIdentical = false;
+          }
+        });
+
+        if (checkedAny && allIdentical) {
+          showToast('Mismo shape (sin variaciones geográficas entre estos meses)', 'info');
+          renderUnifiedDateControls();
+          return;
+        }
+
         activeOverlayMonths.add(monthDate);
       }
 
@@ -5780,6 +5795,15 @@
       // Limpiar parches de diferencias anteriores
       clearActiveDiffPolygons();
 
+      // Comparar si el shape es idéntico antes de modificar: si es el mismo, NO permitir cambiar
+      if (oldCoords && newCoords && oldCoords.length >= 3 && newCoords.length >= 3) {
+        const diffPatches = extractDifferencePolygons(oldCoords, newCoords);
+        if (diffPatches.length === 0) {
+          showToast(`Mismo shape (${partnerName || 'este partner'} tiene idéntica cobertura)`, 'info');
+          return;
+        }
+      }
+
       // 3. REGLA FUNDAMENTAL: ACHICAR (o cambiar) EL POLÍGONO BASE DE INMEDIATO
       // Si el nuevo partner tiene un shape más chico, el shape base se achica al instante sin dejar la zona vieja
       if (prevEntry && prevEntry.polygon && newCoords && newCoords.length >= 3) {
@@ -5803,9 +5827,7 @@
       if (oldCoords && newCoords && oldCoords.length >= 3 && newCoords.length >= 3) {
         const diffPatches = extractDifferencePolygons(oldCoords, newCoords);
 
-        if (diffPatches.length === 0) {
-          showToast(`El shape de ${partnerName || 'este partner'} es idéntico al anterior.`, 'info');
-        } else {
+        if (diffPatches.length > 0) {
           diffPatches.forEach(item => {
             const patchPath = item.path || item;
             const isAdded = (item.type === 'added');
@@ -7638,83 +7660,43 @@
             const approxHeightKm = isManzanasMode ? 0.10 : (nLat - sLat) * 110.57;
             const approxAreaKm2 = isManzanasMode ? '0.01' : (approxWidthKm * approxHeightKm).toFixed(2);
 
-            cellPoly.addListener('mouseover', function(e) {
-              this.setOptions({
-                fillOpacity: Math.min(0.75, baseFillOpacity + 0.25),
-                strokeWeight: isManzanasMode ? 2.0 : 2.4,
-                strokeColor: '#ffffff'
-              });
+            function renderGridCellPopup(e) {
+              const freshCache = gridUsersDataCache.get(storeCacheKey) || {};
+              const d = freshCache[cellUniqueId] || freshCache[cellCode] || cellUserData || {};
 
-              let userMetricsHtml = '';
-              if (hasUserData) {
-                const peyaU = cellUserData.peya_users || cellUserData.total_users || 0;
-                const dmartU = cellUserData.dmart_users || 0;
-                const ords = cellUserData.total_orders || 0;
-                const pen = cellUserData.penetration_pct || (peyaU > 0 ? ((dmartU / peyaU) * 100).toFixed(1) : '0.0');
-                let afv = '—';
-                const rawAfv = cellUserData.afv;
-                if (rawAfv && rawAfv !== '—' && !isNaN(Number(rawAfv)) && Number(rawAfv) > 0) {
-                  afv = `$ ${Number(rawAfv).toFixed(1)}`;
-                } else if (ords > 0 && cellUserData.total_gmv && !isNaN(Number(cellUserData.total_gmv))) {
-                  afv = `$ ${(Number(cellUserData.total_gmv) / ords).toFixed(1)}`;
-                }
+              const peyaU = Number(d.peya_users || d.platform_users || d.total_users || platformUsers || 0);
+              const dmartU = Number(d.dmart_users || dmartUsers || 0);
+              const ords = Number(d.total_orders || d.orders || 0);
+              const pen = d.penetration_pct || (peyaU > 0 ? ((dmartU / peyaU) * 100).toFixed(1) : '0.0');
 
-                let dt = '—';
-                const rawDt = cellUserData.avg_dt;
-                if (rawDt && rawDt !== '—' && !isNaN(Number(rawDt)) && Number(rawDt) > 0) {
-                  dt = `${Number(rawDt).toFixed(1)} min`;
-                } else {
-                  const storePos = getWarehousePosition(whsObj);
-                  if (storePos && centerPt && typeof centerPt.lat === 'function') {
-                    const dLat = (centerPt.lat() - storePos.lat) * 111.32;
-                    const dLng = (centerPt.lng() - storePos.lng) * 111.32 * Math.cos(storePos.lat * Math.PI / 180);
-                    const distKm = Math.sqrt(dLat * dLat + dLng * dLng);
-                    dt = `${(12.2 + distKm * 3.3).toFixed(1)} min`;
-                  }
-                }
-                const seamless = (cellUserData.seamless_pct && cellUserData.seamless_pct !== '—') ? `${cellUserData.seamless_pct}%` : '—';
-                const plusPct = peyaU > 0 ? ((plusUsers / peyaU) * 100).toFixed(1) : 0;
-
-                userMetricsHtml = `
-                  <div style="margin-top:6px; padding-top:6px; border-top:1px solid #f1f5f9; display:grid; grid-template-columns:1fr 1fr; gap:5px 10px;">
-                    <div>
-                      <div style="font-size:8px; color:#64748b; font-weight:700; text-transform:uppercase;">Platform MAUs</div>
-                      <div style="font-weight:800; font-size:12.5px; color:#0f172a; font-family:'JetBrains Mono',monospace;">${peyaU.toLocaleString('es-AR')}</div>
-                    </div>
-                    <div>
-                      <div style="font-size:8px; color:#64748b; font-weight:700; text-transform:uppercase;">Dmart MAUs</div>
-                      <div style="font-weight:800; font-size:12.5px; color:#ea044e; font-family:'JetBrains Mono',monospace;">${dmartU.toLocaleString('es-AR')}</div>
-                    </div>
-                    <div>
-                      <div style="font-size:8px; color:#64748b; font-weight:700; text-transform:uppercase;">Penetración %</div>
-                      <div style="font-weight:800; font-size:11.5px; color:#10b981; font-family:'JetBrains Mono',monospace;">${pen}%</div>
-                    </div>
-                    <div>
-                      <div style="font-size:8px; color:#64748b; font-weight:700; text-transform:uppercase;">Pedidos / Mes</div>
-                      <div style="font-weight:800; font-size:11.5px; color:#6366f1; font-family:'JetBrains Mono',monospace;">${ords.toLocaleString('es-AR')}</div>
-                    </div>
-                    <div>
-                      <div style="font-size:8px; color:#64748b; font-weight:700; text-transform:uppercase;">AFV ($)</div>
-                      <div style="font-weight:800; font-size:11.5px; color:#d97706; font-family:'JetBrains Mono',monospace;">${afv}</div>
-                    </div>
-                    <div>
-                      <div style="font-size:8px; color:#64748b; font-weight:700; text-transform:uppercase;">Avg DT (min)</div>
-                      <div style="font-weight:800; font-size:11.5px; color:#0284c7; font-family:'JetBrains Mono',monospace;">${dt}</div>
-                    </div>
-                  </div>
-                `;
+              let afv = '—';
+              const rawAfv = d.afv;
+              if (rawAfv && rawAfv !== '—' && !isNaN(Number(rawAfv)) && Number(rawAfv) > 0) {
+                afv = `$ ${Number(rawAfv).toFixed(1)}`;
+              } else if (ords > 0 && d.total_gmv && !isNaN(Number(d.total_gmv))) {
+                afv = `$ ${(Number(d.total_gmv) / ords).toFixed(1)}`;
               } else {
-                userMetricsHtml = `
-                  <div style="font-size:9.5px; color:#64748b; margin-top:3px; font-style:italic;">
-                    ${isManzanasMode ? 'Manzana urbana ~100m. Clic en \'Calcular Usuarios (BQ)\' para censar.' : 'Clic en \'Calcular Usuarios (BQ)\' para ver usuarios, penetración y órdenes.'}
-                  </div>
-                `;
+                afv = `$ ${Number(whsObj.aov || 16.5).toFixed(1)}`;
               }
 
-              const isEst = cellUserData && Boolean(cellUserData.isHistoricalEstimate);
+              let dt = '—';
+              const rawDt = d.avg_dt;
+              if (rawDt && rawDt !== '—' && !isNaN(Number(rawDt)) && Number(rawDt) > 0) {
+                dt = `${Number(rawDt).toFixed(1)} min`;
+              } else {
+                const storePos = getWarehousePosition(whsObj);
+                if (storePos && centerPt && typeof centerPt.lat === 'function') {
+                  const dLat = (centerPt.lat() - storePos.lat) * 111.32;
+                  const dLng = (centerPt.lng() - storePos.lng) * 111.32 * Math.cos(storePos.lat * Math.PI / 180);
+                  const distKm = Math.sqrt(dLat * dLat + dLng * dLng);
+                  dt = `${(12.2 + distKm * 3.3).toFixed(1)} min`;
+                }
+              }
+
+              const isEst = Boolean(d.isHistoricalEstimate);
               const statusTag = isEst 
                 ? `<span style="font-size:7.5px; font-weight:800; color:#d97706; background:rgba(217,119,6,0.12); border:1px solid rgba(217,119,6,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Proyección Urbana</span>`
-                : (hasUserData ? `<span style="font-size:7.5px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Censo BQ Exacto</span>` : '');
+                : `<span style="font-size:7.5px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Censo BQ Exacto</span>`;
 
               const currentTheme = getAppCurrentTheme();
               const isDark = (currentTheme === 'dark');
@@ -7729,6 +7711,35 @@
               const areaLabel = isManzanasMode
                 ? `1 Manzana Urbana (~100m × 100m • 0.01 km²)`
                 : `Área: ~${approxAreaKm2} km² (${approxWidthKm.toFixed(2)} × ${approxHeightKm.toFixed(2)} km)`;
+
+              const metricsHtml = `
+                <div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.08); display:grid; grid-template-columns:1fr 1fr; gap:5px 10px;">
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Platform MAUs</div>
+                    <div style="font-weight:800; font-size:12.5px; color:${cardTitleCol}; font-family:'JetBrains Mono',monospace;">${peyaU.toLocaleString('es-AR')}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Dmart MAUs</div>
+                    <div style="font-weight:800; font-size:12.5px; color:#ea044e; font-family:'JetBrains Mono',monospace;">${dmartU.toLocaleString('es-AR')}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Penetración %</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#10b981; font-family:'JetBrains Mono',monospace;">${pen}%</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Pedidos / Mes</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#6366f1; font-family:'JetBrains Mono',monospace;">${ords.toLocaleString('es-AR')}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">AFV ($)</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#d97706; font-family:'JetBrains Mono',monospace;">${afv}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Avg DT (min)</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#0284c7; font-family:'JetBrains Mono',monospace;">${dt}</div>
+                  </div>
+                </div>
+              `;
 
               if (!hoverInfoWindow) {
                 hoverInfoWindow = new google.maps.InfoWindow({
@@ -7746,37 +7757,37 @@
 
               const popupPos = (e && e.latLng) ? e.latLng : centerPt;
               hoverInfoWindow.setContent(`
-                <div style="pointer-events:none; font-family:'Outfit',sans-serif; padding:7px 10px; min-width:200px; font-size:11px; background:${cardBg}; border-radius:6px; border:1px solid ${cardBorderCol}; box-shadow:0 6px 20px rgba(0,0,0,0.35);">
+                <div style="pointer-events:none; font-family:'Outfit',sans-serif; padding:8px 11px; min-width:215px; font-size:11px; background:${cardBg}; border-radius:7px; border:1.5px solid ${cardBorderCol}; box-shadow:0 8px 24px rgba(0,0,0,0.45);">
                   <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;">
                     <span style="color:${strokeCol}; font-size:9.5px; text-transform:uppercase; font-weight:800;">${cellTitle}</span>
                     ${statusTag}
                   </div>
                   <div style="font-weight:800; font-size:12px; color:${cardTitleCol};">${whsObj.warehouse_name || 'Almacén'}</div>
                   <div style="font-size:9.5px; color:${cardMutedCol}; font-family:'JetBrains Mono',monospace;">${areaLabel}</div>
-                  ${userMetricsHtml}
+                  ${metricsHtml}
                 </div>
               `);
               hoverInfoWindow.setPosition(popupPos);
               hoverInfoWindow.open(map);
+            }
+
+            cellPoly.addListener('mouseover', function(e) {
+              this.setOptions({
+                fillOpacity: Math.min(0.75, baseFillOpacity + 0.25),
+                strokeWeight: isManzanasMode ? 2.0 : 2.4,
+                strokeColor: '#ffffff'
+              });
+              renderGridCellPopup(e);
+            });
+
+            cellPoly.addListener('click', function(e) {
+              renderGridCellPopup(e);
             });
 
             cellPoly.addListener('mousemove', function(e) {
               if (hoverInfoWindow && e && e.latLng) {
                 hoverInfoWindow.setPosition(e.latLng);
               }
-            });
-
-            cellPoly.addListener('click', function(e) {
-              if (!hoverInfoWindow) {
-                hoverInfoWindow = new google.maps.InfoWindow({
-                  disableAutoPan: true,
-                  headerDisabled: true,
-                  pixelOffset: new google.maps.Size(0, -30)
-                });
-              }
-              const popupPos = (e && e.latLng) ? e.latLng : centerPt;
-              hoverInfoWindow.setPosition(popupPos);
-              hoverInfoWindow.open(map);
             });
 
             cellPoly.addListener('mouseout', function() {
