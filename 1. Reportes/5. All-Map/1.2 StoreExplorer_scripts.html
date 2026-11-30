@@ -5426,10 +5426,11 @@
             entry.polygon.setPath(newCoords);
             entry.polygon.setOptions({
               strokeColor: '#ea044e',
-              strokeWeight: 2.2,
-              strokeOpacity: 0.9,
+              strokeWeight: 4.0,
+              strokeOpacity: 1.0,
               fillColor: '#ea044e',
-              fillOpacity: 0.16
+              fillOpacity: 0.16,
+              zIndex: 25
             });
 
             // 4. Titilan ÚNICAMENTE las zonas que se agregaron o retiraron
@@ -5468,12 +5469,12 @@
           const polygon = new google.maps.Polygon({
             paths: newCoords,
             strokeColor: '#ea044e',
-            strokeOpacity: 0.9,
-            strokeWeight: 2.2,
+            strokeOpacity: 1.0,
+            strokeWeight: 4.0,
             fillColor: '#ea044e',
             fillOpacity: 0.16,
             map: map,
-            zIndex: 2
+            zIndex: 25
           });
           const whsObj = allWarehouses.find(item => String(item.warehouse_id).trim() === normWhId);
           bindPolygonEvents(polygon, whsObj);
@@ -5728,7 +5729,7 @@
       let activePartnerObj = null;
       let strokeCol = colorDef.stroke;
       let fillCol = colorDef.fill;
-      let strokeW = isPrimary ? 2.3 : 2.0;
+      let strokeW = isPrimary ? 3.8 : 2.8; // Línea divisoria gruesa que bordea cada shape
       let fillOp = isPrimary ? 0.18 : colorDef.fillOp;
 
       // A. FILTRO DE VERTICALES ACTIVO (Drinks, Pets, Pharmacy, Market, etc.)
@@ -5758,7 +5759,7 @@
           const vDef = classifyPartnerVertical(matchedPartner.partner_name || matchedPartner.business_type);
           strokeCol = vDef.color;
           fillCol = vDef.color;
-          strokeW = 3.2;
+          strokeW = 4.2;
           fillOp = 0.30;
         }
       } else {
@@ -5777,7 +5778,7 @@
               const vDef = classifyPartnerVertical(found.partner_name || found.business_type);
               strokeCol = vDef.color;
               fillCol = vDef.color;
-              strokeW = 3.0;
+              strokeW = 4.0;
               fillOp = 0.28;
             }
           }
@@ -5848,12 +5849,12 @@
       const polygon = new google.maps.Polygon({
         paths: coords,
         strokeColor: strokeCol,
-        strokeOpacity: 0.95,
+        strokeOpacity: 1.0,
         strokeWeight: strokeW,
         fillColor: fillCol,
         fillOpacity: fillOp,
         map: map,
-        zIndex: isPrimary ? (activePartnerObj ? 12 : 5) : 2
+        zIndex: isPrimary ? (activePartnerObj ? 30 : 25) : 2
       });
 
       bindPolygonEvents(polygon, whsObj, activePartnerObj);
@@ -6237,10 +6238,15 @@
         return;
       }
 
-      // Atenuar silueta principal para que los cuadrantes brillen con colores vivos
+      // Atenuar silueta principal para que los cuadrantes brillen con colores vivos manteniendo su borde divisorio grueso perimetral
       const mainEntry = activePolygonsMap.get(whId);
       if (mainEntry && mainEntry.polygon) {
-        mainEntry.polygon.setOptions({ fillOpacity: 0.03 });
+        mainEntry.polygon.setOptions({
+          fillOpacity: 0.03,
+          strokeWeight: 4.0,
+          strokeOpacity: 1.0,
+          zIndex: 90
+        });
       }
 
       const RING_LABELS = ['< 1 KM', '1-2 KM', '2-3 KM', '3-4 KM', '> 4 KM'];
