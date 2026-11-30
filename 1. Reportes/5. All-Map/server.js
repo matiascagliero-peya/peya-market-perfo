@@ -5,91 +5,43 @@ const path = require('path');
 const PORT = 8092;
 const DIR = __dirname;
 
-// Generador de polígonos GeoJSON rectangulares simples alrededor de cada tienda
-function createGeoJsonBox(lat, lng, radiusKm = 1.8) {
-  const dLat = radiusKm / 110.574;
-  const dLng = radiusKm / (111.320 * Math.cos(lat * Math.PI / 180));
-  const coords = [
-    [lng - dLng, lat - dLat],
-    [lng + dLng, lat - dLat],
-    [lng + dLng, lat + dLat],
-    [lng - dLng, lat + dLat],
-    [lng - dLng, lat - dLat]
-  ];
+// Generador de polígonos GeoJSON orgánicos y realistas de cobertura de darkstore
+function createRealisticDeliveryPolygon(lat, lng, radiusKm = 2.6) {
+  const coords = [];
+  const steps = 32;
+  for (let i = 0; i < steps; i++) {
+    const theta = (i * 360 / steps) * Math.PI / 180;
+    const noise = 0.88 + 0.18 * Math.sin(theta * 3) + 0.08 * Math.cos(theta * 2);
+    const r = radiusKm * noise;
+    const dLat = (r * Math.sin(theta)) / 110.574;
+    const dLng = (r * Math.cos(theta)) / (111.320 * Math.cos(lat * Math.PI / 180));
+    coords.push([Number((lng + dLng).toFixed(6)), Number((lat + dLat).toFixed(6))]);
+  }
+  coords.push(coords[0]); // Cerrar polígono
   return {
-    type: 'Feature',
-    geometry: {
-      type: 'Polygon',
-      coordinates: [coords]
-    },
-    properties: {}
+    type: 'Polygon',
+    coordinates: [coords]
   };
 }
 
 const MOCK_WAREHOUSES = [
   {
-    warehouse_id: 'AR_506_Microcentro_II',
-    warehouse_name: 'AR 506 Microcentro II',
+    warehouse_id: '8827443d-b915-4b80-8b1d-41c67f3da95d',
+    warehouse_name: 'AR 521 Martinez II',
     country: 'Argentina',
     country_code: 'AR',
     city: 'Buenos Aires',
-    neighborhood: 'Microcentro',
-    lat: -34.6037,
-    lng: -58.3816,
-    orders: 4850,
-    peya_users: 28400,
-    dmart_users: 2450,
-    covered_maus: 21200,
+    neighborhood: 'Martínez',
+    lat: -34.4925,
+    lng: -58.4980,
+    orders: 59513,
+    peya_users: 119378,
+    dmart_users: 23963,
+    covered_maus: 119378,
     is_active: true,
-    coverage_area_km2: 12.4
-  },
-  {
-    warehouse_id: 'AR_3_Belgrano',
-    warehouse_name: 'AR 3 Belgrano',
-    country: 'Argentina',
-    country_code: 'AR',
-    city: 'Buenos Aires',
-    neighborhood: 'Belgrano',
-    lat: -34.5623,
-    lng: -58.4568,
-    orders: 6200,
-    peya_users: 34100,
-    dmart_users: 3120,
-    covered_maus: 29800,
-    is_active: true,
-    coverage_area_km2: 15.8
-  },
-  {
-    warehouse_id: 'AR_511_Palermo_Soho',
-    warehouse_name: 'AR 511 Palermo Soho',
-    country: 'Argentina',
-    country_code: 'AR',
-    city: 'Buenos Aires',
-    neighborhood: 'Palermo Soho',
-    lat: -34.5885,
-    lng: -58.4305,
-    orders: 5400,
-    peya_users: 31000,
-    dmart_users: 2890,
-    covered_maus: 26500,
-    is_active: true,
-    coverage_area_km2: 14.2
-  },
-  {
-    warehouse_id: 'AR_512_Caballito_Norte',
-    warehouse_name: 'AR 512 Caballito Norte',
-    country: 'Argentina',
-    country_code: 'AR',
-    city: 'Buenos Aires',
-    neighborhood: 'Caballito Norte',
-    lat: -34.6180,
-    lng: -58.4420,
-    orders: 4950,
-    peya_users: 27500,
-    dmart_users: 2350,
-    covered_maus: 24100,
-    is_active: true,
-    coverage_area_km2: 13.5
+    coverage_area_km2: 18.5,
+    aov: 19.8,
+    avg_delivery_time_min: 24.5
   },
   {
     warehouse_id: 'AR_515_Recoleta_Pueyrredon',
@@ -105,7 +57,81 @@ const MOCK_WAREHOUSES = [
     dmart_users: 2950,
     covered_maus: 28000,
     is_active: true,
-    coverage_area_km2: 14.8
+    coverage_area_km2: 14.8,
+    aov: 17.5,
+    avg_delivery_time_min: 20.2
+  },
+  {
+    warehouse_id: 'AR_511_Palermo_Soho',
+    warehouse_name: 'AR 511 Palermo Soho',
+    country: 'Argentina',
+    country_code: 'AR',
+    city: 'Buenos Aires',
+    neighborhood: 'Palermo Soho',
+    lat: -34.5885,
+    lng: -58.4305,
+    orders: 5400,
+    peya_users: 31000,
+    dmart_users: 2890,
+    covered_maus: 26500,
+    is_active: true,
+    coverage_area_km2: 14.2,
+    aov: 16.9,
+    avg_delivery_time_min: 19.8
+  },
+  {
+    warehouse_id: 'AR_3_Belgrano',
+    warehouse_name: 'AR 3 Belgrano',
+    country: 'Argentina',
+    country_code: 'AR',
+    city: 'Buenos Aires',
+    neighborhood: 'Belgrano',
+    lat: -34.5623,
+    lng: -58.4568,
+    orders: 6200,
+    peya_users: 34100,
+    dmart_users: 3120,
+    covered_maus: 29800,
+    is_active: true,
+    coverage_area_km2: 15.8,
+    aov: 18.2,
+    avg_delivery_time_min: 21.0
+  },
+  {
+    warehouse_id: 'AR_506_Microcentro_II',
+    warehouse_name: 'AR 506 Microcentro II',
+    country: 'Argentina',
+    country_code: 'AR',
+    city: 'Buenos Aires',
+    neighborhood: 'Microcentro',
+    lat: -34.6037,
+    lng: -58.3816,
+    orders: 4850,
+    peya_users: 28400,
+    dmart_users: 2450,
+    covered_maus: 21200,
+    is_active: true,
+    coverage_area_km2: 12.4,
+    aov: 15.4,
+    avg_delivery_time_min: 18.5
+  },
+  {
+    warehouse_id: 'AR_512_Caballito_Norte',
+    warehouse_name: 'AR 512 Caballito Norte',
+    country: 'Argentina',
+    country_code: 'AR',
+    city: 'Buenos Aires',
+    neighborhood: 'Caballito Norte',
+    lat: -34.6180,
+    lng: -58.4420,
+    orders: 4950,
+    peya_users: 27500,
+    dmart_users: 2350,
+    covered_maus: 24100,
+    is_active: true,
+    coverage_area_km2: 13.5,
+    aov: 16.1,
+    avg_delivery_time_min: 22.4
   },
   {
     warehouse_id: 'AR_507_Villa_Crespo',
@@ -121,7 +147,63 @@ const MOCK_WAREHOUSES = [
     dmart_users: 1980,
     covered_maus: 20500,
     is_active: true,
-    coverage_area_km2: 11.2
+    coverage_area_km2: 11.2,
+    aov: 15.8,
+    avg_delivery_time_min: 19.1
+  },
+  {
+    warehouse_id: 'AR_504_San_Isidro',
+    warehouse_name: 'AR 504 San Isidro',
+    country: 'Argentina',
+    country_code: 'AR',
+    city: 'Buenos Aires',
+    neighborhood: 'San Isidro',
+    lat: -34.4715,
+    lng: -58.5280,
+    orders: 5120,
+    peya_users: 29400,
+    dmart_users: 2610,
+    covered_maus: 25800,
+    is_active: true,
+    coverage_area_km2: 16.4,
+    aov: 18.5,
+    avg_delivery_time_min: 23.0
+  },
+  {
+    warehouse_id: 'AR_518_Nunez',
+    warehouse_name: 'AR 518 Núñez',
+    country: 'Argentina',
+    country_code: 'AR',
+    city: 'Buenos Aires',
+    neighborhood: 'Núñez',
+    lat: -34.5440,
+    lng: -58.4680,
+    orders: 4620,
+    peya_users: 26100,
+    dmart_users: 2280,
+    covered_maus: 23400,
+    is_active: true,
+    coverage_area_km2: 13.9,
+    aov: 17.2,
+    avg_delivery_time_min: 20.8
+  },
+  {
+    warehouse_id: 'AR_502_Almagro',
+    warehouse_name: 'AR 502 Almagro',
+    country: 'Argentina',
+    country_code: 'AR',
+    city: 'Buenos Aires',
+    neighborhood: 'Almagro',
+    lat: -34.6110,
+    lng: -58.4230,
+    orders: 4780,
+    peya_users: 27900,
+    dmart_users: 2390,
+    covered_maus: 24500,
+    is_active: true,
+    coverage_area_km2: 12.8,
+    aov: 16.3,
+    avg_delivery_time_min: 19.5
   }
 ];
 
@@ -132,17 +214,18 @@ const PRELOADED_POLYGONS = MOCK_WAREHOUSES.map(w => ({
   lat: w.lat,
   lng: w.lng,
   coverage_area_km2: w.coverage_area_km2,
-  geojson: createGeoJsonBox(w.lat, w.lng)
+  geojson: createRealisticDeliveryPolygon(w.lat, w.lng, Math.min(3.5, Math.sqrt(w.coverage_area_km2 / Math.PI)))
 }));
 
 const INITIAL_DATA_PAYLOAD = {
   warehouses: MOCK_WAREHOUSES,
   countries: ['Argentina'],
   cities: ['Buenos Aires'],
-  neighborhoods: ['Microcentro', 'Belgrano', 'Palermo Soho', 'Caballito Norte', 'Recoleta', 'Villa Crespo'],
+  neighborhoods: ['Martínez', 'Recoleta', 'Palermo Soho', 'Belgrano', 'Microcentro', 'Caballito Norte', 'Villa Crespo', 'San Isidro', 'Núñez', 'Almagro'],
   months: [
     { month_date: '2026-10-01', month_label: 'Octubre 2026' },
-    { month_date: '2026-09-01', month_label: 'Septiembre 2026' }
+    { month_date: '2026-09-01', month_label: 'Septiembre 2026' },
+    { month_date: '2026-08-01', month_label: 'Agosto 2026' }
   ],
   defaultMonth: '2026-10-01',
   preloadedPolygons: PRELOADED_POLYGONS,
@@ -163,7 +246,7 @@ function generateMockKpiMetrics(ids) {
     };
 
     const ord = baseW.orders || 4500;
-    const afv = 15.5 + (idx * 1.2);
+    const afv = baseW.aov || (16.5 + (idx * 0.8));
     const gmv = Math.round(ord * afv);
     const peyaMaus = baseW.peya_users || 28000;
     const dmartMaus = baseW.dmart_users || Math.round(ord * 0.52);
@@ -190,26 +273,26 @@ function generateMockKpiMetrics(ids) {
       covered_maus: Math.round(peyaMaus * 0.82),
       dmart_users: dmartMaus,
       penetration_pct: Number(((dmartMaus / peyaMaus) * 100).toFixed(1)),
-      monthly_frequency: Number((1.8 + (idx * 0.15)).toFixed(1)),
+      monthly_frequency: Number((2.1 + (idx * 0.1)).toFixed(2)),
       core_users_pct: Number((42.0 + (idx * 1.2)).toFixed(1)),
       high_income_users_pct: Number((31.5 + (idx * 2.1)).toFixed(1)),
       uf_users: Math.round(dmartMaus * 0.44),
       uf_users_penetration_pct: Number((44.0 + (idx * 1.8)).toFixed(1)),
 
       // Bloque 3: Operaciones & Logística
-      seamless_delivery_pct: Number((89.2 - (idx * 1.4)).toFixed(1)),
-      fail_rate_pct: Number((1.2 + (idx * 0.2)).toFixed(1)),
-      order_late_pct: Number((6.8 + (idx * 1.1)).toFixed(1)),
-      pct_late_10: Number((2.1 + (idx * 0.5)).toFixed(1)),
-      avg_delivery_time_min: Number((19.5 + (idx * 1.8)).toFixed(1)),
-      picking_time: Number((4.8 + (idx * 0.4)).toFixed(1)),
-      assignment_time: Number((2.4 + (idx * 0.3)).toFixed(1)),
+      seamless_delivery_pct: Number((91.5 - (idx * 0.8)).toFixed(1)),
+      fail_rate_pct: Number((1.2 + (idx * 0.1)).toFixed(1)),
+      order_late_pct: Number((6.8 + (idx * 0.8)).toFixed(1)),
+      pct_late_10: Number((2.1 + (idx * 0.3)).toFixed(1)),
+      avg_delivery_time_min: Number((baseW.avg_delivery_time_min || (19.5 + (idx * 1.2))).toFixed(1)),
+      picking_time: Number((4.8 + (idx * 0.3)).toFixed(1)),
+      assignment_time: Number((2.4 + (idx * 0.2)).toFixed(1)),
       inaccuracy_rate_pct: Number((0.6 + (idx * 0.1)).toFixed(1)),
-      open_time_pct: Number((99.1 - (idx * 0.3)).toFixed(1)),
+      open_time_pct: Number((99.4 - (idx * 0.2)).toFixed(1)),
 
       // Bloque 4: Unit Economics
-      rider_cpo_dmarts: Number((2.15 + (idx * 0.22)).toFixed(2)),
-      cpo_afv_pct: Number((( (2.15 + (idx * 0.22)) / afv ) * 100).toFixed(1))
+      rider_cpo_dmarts: Number((2.15 + (idx * 0.15)).toFixed(2)),
+      cpo_afv_pct: Number((( (2.15 + (idx * 0.15)) / afv ) * 100).toFixed(1))
     });
   });
 
@@ -217,41 +300,105 @@ function generateMockKpiMetrics(ids) {
 }
 
 function generateMockRings(ids) {
-  const ringLabels = ['< 1 KM', '1-2 KM', '2-3 KM', '3-4 KM', '> 4 KM'];
+  const ringDist = [
+    { label: '< 1 KM', order: 1, uShare: 0.32, dShare: 0.34, oShare: 0.36, dtOffset: -4.5 },
+    { label: '1-2 KM', order: 2, uShare: 0.28, dShare: 0.28, oShare: 0.29, dtOffset: -1.5 },
+    { label: '2-3 KM', order: 3, uShare: 0.20, dShare: 0.20, oShare: 0.19, dtOffset: 2.0 },
+    { label: '3-4 KM', order: 4, uShare: 0.11, dShare: 0.11, oShare: 0.10, dtOffset: 5.5 },
+    { label: '4-5 KM', order: 5, uShare: 0.05, dShare: 0.04, oShare: 0.04, dtOffset: 8.5 },
+    { label: '5-6.5 KM', order: 6, uShare: 0.03, dShare: 0.02, oShare: 0.015, dtOffset: 12.0 },
+    { label: '6.5-8 KM', order: 7, uShare: 0.01, dShare: 0.01, oShare: 0.005, dtOffset: 15.5 }
+  ];
+
+  const CARDINALS = [
+    { key: 'N', name: 'Norte', uFactor: 0.26, dFactor: 0.27, oFactor: 0.27, dtOff: -0.5 },
+    { key: 'E', name: 'Este',  uFactor: 0.31, dFactor: 0.32, oFactor: 0.32, dtOff: 0.2 },
+    { key: 'S', name: 'Sur',   uFactor: 0.24, dFactor: 0.23, oFactor: 0.23, dtOff: 0.5 },
+    { key: 'O', name: 'Oeste', uFactor: 0.19, dFactor: 0.18, oFactor: 0.18, dtOff: -0.2 }
+  ];
+
   const res = [];
   const targetIds = Array.isArray(ids) ? ids : [ids];
 
   targetIds.forEach(id => {
-    const w = MOCK_WAREHOUSES.find(item => item.warehouse_id === id) || { warehouse_id: id, warehouse_name: id };
-    const totOrders = w.orders || 4500;
+    const w = MOCK_WAREHOUSES.find(item => item.warehouse_id === id) || {
+      warehouse_id: id,
+      warehouse_name: id,
+      peya_users: 28000,
+      dmart_users: 3200,
+      orders: 6800,
+      aov: 17.5,
+      avg_delivery_time_min: 22.0
+    };
+
+    const totOrders = w.orders || 6800;
     const totMaus = w.peya_users || 28000;
+    const totDmart = w.dmart_users || Math.round(totOrders * 0.45);
+    const baseDt = Number(w.avg_delivery_time_min || 22.0);
 
-    const shares = [0.38, 0.30, 0.18, 0.10, 0.04];
-    ringLabels.forEach((label, idx) => {
-      const share = shares[idx];
-      const ords = Math.round(totOrders * share);
-      const maus = Math.round(totMaus * share);
-      const dmartMaus = Math.round(ords * 0.52);
-      const dt = (14.5 + idx * 3.2).toFixed(1);
+    ringDist.forEach(rd => {
+      const cMaus = Math.max(1, Math.round(totMaus * rd.uShare));
+      const dMaus = Math.max(0, Math.round(totDmart * rd.dShare));
+      const ords = Math.max(0, Math.round(totOrders * rd.oShare));
+      const pen = cMaus > 0 ? Number(((dMaus / cMaus) * 100).toFixed(1)) : 0;
+      const dt = Math.max(12, Number((baseDt + rd.dtOffset).toFixed(1)));
+      const freq = dMaus > 0 ? Number((ords / dMaus).toFixed(2)) : 2.5;
 
+      // 1. Fila 360° global del anillo
       res.push({
         warehouse_id: w.warehouse_id,
         warehouse_name: w.warehouse_name,
-        anillo: label,
-        covered_maus: maus,
-        dmart_maus_covered: dmartMaus,
-        penetration_pct: ((dmartMaus / Math.max(1, maus)) * 100).toFixed(1),
-        dmart_orders: ords,
+        anillo_order: rd.order,
+        anillo: rd.label,
+        ringBase: rd.label,
+        cuadrante: 'Todos',
+        cuadrante_key: 'ALL',
+        sectorKey: 'ALL',
+        covered_maus: cMaus,
+        peya_users: cMaus,
+        dmart_maus_covered: dMaus,
+        dmart_maus: dMaus,
         orders: ords,
-        aov: 16.4,
+        dmart_orders: ords,
+        penetration_pct: pen,
+        frequency: freq,
+        aov: w.aov || 17.5,
         avg_dt_min: dt,
         avg_dt: dt,
-        pct_late: (4.0 + idx * 2.8).toFixed(1),
-        frequency: (2.3 - idx * 0.15).toFixed(1),
-        rider_cpo_dmarts: (1.20 + (parseFloat(dt) * 0.058)).toFixed(2),
-        cpo_afv_pct: (((1.20 + (parseFloat(dt) * 0.058)) / 16.4) * 100).toFixed(1),
-        seamless_pct: (94.0 - idx * 3.5).toFixed(1),
-        plus_users: Math.round(maus * 0.18)
+        isHistoricalEstimate: false
+      });
+
+      // 2. Filas individuales para cada una de las 4 partes cardinales (Norte, Este, Sur, Oeste)
+      CARDINALS.forEach(card => {
+        const cardPeya = Math.max(1, Math.round(cMaus * card.uFactor));
+        const cardDmart = Math.max(0, Math.round(dMaus * card.dFactor));
+        const cardOrds = Math.max(0, Math.round(ords * card.oFactor));
+        const cardPen = cardPeya > 0 ? Number(((cardDmart / cardPeya) * 100).toFixed(1)) : pen;
+        const cardFreq = cardDmart > 0 ? Number((cardOrds / cardDmart).toFixed(2)) : freq;
+        const cardDt = Math.max(12, Number((dt + card.dtOff).toFixed(1)));
+
+        res.push({
+          warehouse_id: w.warehouse_id,
+          warehouse_name: w.warehouse_name,
+          anillo_order: rd.order,
+          anillo: rd.label,
+          ringBase: rd.label,
+          cuadrante: card.name,
+          cuadrante_key: card.key,
+          sectorKey: card.key,
+          covered_maus: cardPeya,
+          peya_users: cardPeya,
+          dmart_maus_covered: cardDmart,
+          dmart_maus: cardDmart,
+          orders: cardOrds,
+          dmart_orders: cardOrds,
+          penetration_pct: cardPen,
+          frequency: cardFreq,
+          aov: w.aov || 17.5,
+          avg_dt_min: cardDt,
+          avg_dt: cardDt,
+          isHistoricalEstimate: false
+        });
       });
     });
   });
@@ -284,14 +431,12 @@ function buildHtml() {
   nav = nav.replace(/<\?\s*if\s*\([^?]+\)\s*\{\s*\?>/g, '');
   nav = nav.replace(/<\?\s*\}\s*\?>/g, '');
 
-  // IMPORTANTE: Se usa una función de reemplazo () => str para evitar que JavaScript interprete $` o $' como patrones de duplicación
   html = html.replace(/<\?!=\s*include\(['"]1\.3 StoreExplorer_styles['"]\);?\s*\?>/g, () => styles);
   html = html.replace(/<\?!=\s*include\(['"]_nav['"][\s\S]*?\?>/g, () => nav);
   html = html.replace(/<\?!=\s*include\(['"]1\.2 StoreExplorer_scripts['"]\);?\s*\?>/g, () => scripts);
   html = html.replace(/<\?!=\s*preloadedInitialData\s*\|\|\s*'null'\s*\?>/g, () => JSON.stringify(INITIAL_DATA_PAYLOAD));
   html = html.replace(/<\?=\s*\(typeof isDebugMode[^?]+\)\s*\?>/g, () => 'display:none;');
 
-  // Inyectar Mock de google.script.run para que responda instantáneamente en localhost
   const mockScript = `
   <script>
     window.showLoading = window.showLoading || function(m) { console.log('[Loading]', m); };
@@ -335,6 +480,12 @@ function buildHtml() {
               if (self._success) self._success({ stores: filtered });
             }, 20);
           },
+          getWarehousesMetrics: function(ids, month) {
+            return this.getStoreTotalMetrics(ids, month);
+          },
+          getMultipleStoreMetrics: function(ids, month) {
+            return this.getStoreTotalMetrics(ids, month);
+          },
           getMultipleStoreRingsData: function(ids, month) {
             const self = this;
             setTimeout(() => {
@@ -343,6 +494,9 @@ function buildHtml() {
               if (self._success) self._success(filtered);
             }, 20);
           },
+          getRingsData: function(ids, month) {
+            return this.getMultipleStoreRingsData(ids, month);
+          },
           getMultipleStorePolygonsGeoJson: function(ids, month) {
             const self = this;
             setTimeout(() => {
@@ -350,6 +504,9 @@ function buildHtml() {
               const filtered = (window.MOCK_ALL_POLYGONS || []).filter(p => idSet.has(String(p.warehouse_id).trim()));
               if (self._success) self._success(filtered);
             }, 10);
+          },
+          getWarehousesPolygons: function(ids, month) {
+            return this.getMultipleStorePolygonsGeoJson(ids, month);
           },
           calculateUsersInGridCells: function(payload) {
             const self = this;
@@ -389,6 +546,25 @@ function buildHtml() {
               if (self._success) self._success({ success: true, bytesProcessed: 765470720 });
             }, 50);
           },
+          saveCustomZone: function(zone) {
+            const self = this;
+            setTimeout(() => {
+              if (self._success) self._success({ success: true });
+            }, 50);
+          },
+          fetchSavedZones: function() {
+            const self = this;
+            setTimeout(() => {
+              if (self._success) self._success([]);
+            }, 50);
+          },
+          deleteSavedZone: function(id) {
+            const self = this;
+            setTimeout(() => {
+              if (self._success) self._success({ success: true });
+            }, 50);
+          },
+          touchSavedZone: function(id) {},
           logMapsterTelemetry: function() {},
           logBatchButtonClicks: function() {},
           fetchDeferredWeatherForDate: function() {
