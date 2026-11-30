@@ -1059,44 +1059,52 @@
       return 'market';
     }
 
-    // Extractor robusto de coordenadas que tolera JSON strings de Sheets
-    function extractPolygonCoordinates(geojson) {
-      if (!geojson) return null;
+    // Extractor robusto de coordenadas que tolera JSON strings de Sheets y MultiPolígonos completos
+    function extractAllPolygonPaths(geojson) {
+      if (!geojson) return [];
       if (typeof geojson === 'string') {
-        try {
-          geojson = JSON.parse(geojson);
-        } catch(e) {
-          return null;
-        }
+        try { geojson = JSON.parse(geojson); } catch(e) { return []; }
       }
-      if (!geojson) return null;
+      if (!geojson) return [];
 
-      if (geojson.type === 'FeatureCollection' && geojson.features && geojson.features[0]) {
-        geojson = geojson.features[0].geometry;
+      if (geojson.type === 'FeatureCollection' && geojson.features) {
+        let allPaths = [];
+        geojson.features.forEach(f => {
+          allPaths = allPaths.concat(extractAllPolygonPaths(f));
+        });
+        return allPaths;
       }
       if (geojson.type === 'Feature' && geojson.geometry) {
         geojson = geojson.geometry;
       }
 
       if (geojson.type === 'Polygon') {
-        const ring = Array.isArray(geojson.coordinates) ? geojson.coordinates[0] : null;
-        if (!ring || !Array.isArray(ring)) return null;
-        return ring.map(coord => ({
-          lat: Number(coord[1]),
-          lng: Number(coord[0])
-        })).filter(pt => !isNaN(pt.lat) && !isNaN(pt.lng) && pt.lat !== 0 && pt.lng !== 0);
+        if (!geojson.coordinates || !Array.isArray(geojson.coordinates[0])) return [];
+        const ring = geojson.coordinates[0].map(c => ({ lat: Number(c[1]), lng: Number(c[0]) }))
+          .filter(pt => !isNaN(pt.lat) && !isNaN(pt.lng) && pt.lat !== 0 && pt.lng !== 0);
+        return ring.length >= 3 ? [ring] : [];
       }
 
       if (geojson.type === 'MultiPolygon') {
-        if (Array.isArray(geojson.coordinates) && geojson.coordinates[0] && Array.isArray(geojson.coordinates[0][0])) {
-          return geojson.coordinates[0][0].map(coord => ({
-            lat: Number(coord[1]),
-            lng: Number(coord[0])
-          })).filter(pt => !isNaN(pt.lat) && !isNaN(pt.lng) && pt.lat !== 0 && pt.lng !== 0);
+        const paths = [];
+        if (Array.isArray(geojson.coordinates)) {
+          geojson.coordinates.forEach(poly => {
+            if (poly && Array.isArray(poly[0])) {
+              const ring = poly[0].map(c => ({ lat: Number(c[1]), lng: Number(c[0]) }))
+                .filter(pt => !isNaN(pt.lat) && !isNaN(pt.lng) && pt.lat !== 0 && pt.lng !== 0);
+              if (ring.length >= 3) paths.push(ring);
+            }
+          });
         }
+        return paths;
       }
 
-      return null;
+      return [];
+    }
+
+    function extractPolygonCoordinates(geojson) {
+      const paths = extractAllPolygonPaths(geojson);
+      return paths.length > 0 ? paths[0] : null;
     }
 
     function fetchMissingStorePolygons(storeIds, callback) {
@@ -2140,144 +2148,203 @@
           });
         }
       } else {
-        // Si hay múltiples tiendas: Rebalancear mediante Voronoi recortado sobre la UNIÓN TOTAL DE LA RED
-        // 1. Obtener los polígonos reales de todas las tiendas seleccionadas
-        const storePolygons = [];
-        activeStores.forEach(w => {
-          const shapeInfo = getStorePolygonCoords(w);
-          if (shapeInfo && shapeInfo.coords && shapeInfo.coords.length >= 3) {
-            try {
-              const poly = coordsToTurfPolygon(shapeInfo.coords);
-              if (poly) storePolygons.push({ store: w, poly: poly, coords: shapeInfo.coords });
-            } catch(e) {}
-          }
-        });
-
-        // 2. UNIÓN TOTAL DEL TERRITORIO DE LA RED (Conservación 100% de la cobertura previa)
-        let totalNetworkUnion = null;
-        if (storePolygons.length > 0) {
-          totalNetworkUnion = storePolygons[0].poly;
-          for (let i = 1; i < storePolygons.length; i++) {
-            try {
-              const u = turf.union(totalNetworkUnion, storePolygons[i].poly);
-              if (u) totalNetworkUnion = u;
-            } catch(e) {
-              console.warn('Error en turf.union:', e);
-            }
-          }
-        }
-
-        const points = activeStores.map(w => turf.point([Number(w.lng), Number(w.lat)], { id: w.warehouse_id }));
-        const featureColl = turf.featureCollection(points);
-        const bbox = turf.bbox(totalNetworkUnion || featureColl);
-        const pad = 0.25;
+        // Partición geodésica robusta que conserva el 100% del territorio sin huecos ni zonas perdidas
+        const allPoints = storePolygons.map(s => turf.point([Number(s.store.lng), Number(s.store.lat)], { id: s.store.warehouse_id }));
+        const pointFeatureColl = turf.featureCollection(allPoints);
+        const bbox = turf.bbox(pointFeatureColl);
+        const pad = 0.50; // Margen generoso de 50 km alrededor
         const expandedBbox = [bbox[0] - pad, bbox[1] - pad, bbox[2] + pad, bbox[3] + pad];
 
         let voronoiCells = null;
         try {
-          voronoiCells = turf.voronoi(featureColl, { bbox: expandedBbox });
+          voronoiCells = turf.voronoi(pointFeatureColl, { bbox: expandedBbox });
         } catch(e) {
           console.warn('Error calculando Voronoi:', e);
         }
 
-        activeStores.forEach((w) => {
-          let optFeature = null;
-          const storePt = turf.point([Number(w.lng), Number(w.lat)]);
-
-          // Encontrar la celda Voronoi que CONTIENE exactamente el punto de esta tienda
+        // Mapear cada tienda con su celda Voronoi verificando contención de punto
+        const storeVoronoiMap = new Map();
+        storePolygons.forEach(s => {
+          const pt = turf.point([Number(s.store.lng), Number(s.store.lat)]);
           let matchedCell = null;
           if (voronoiCells && voronoiCells.features) {
             matchedCell = voronoiCells.features.find(cell => {
-              try {
-                return turf.booleanPointInPolygon(storePt, cell);
-              } catch(e) {
-                return false;
-              }
+              try { return turf.booleanPointInPolygon(pt, cell); } catch(e) { return false; }
             });
           }
+          if (matchedCell) storeVoronoiMap.set(s.store.warehouse_id, matchedCell);
+        });
 
-          // Asignar a cada tienda la porción de la red total que le queda más cercana geodésicamente
-          if (matchedCell && totalNetworkUnion) {
+        // Cortar cada polígono original contra las celdas Voronoi
+        // Cada pedazo (P_orig ∩ Voronoi_dest) se asigna a la tienda destino (la más cercana)
+        const storeAssignedPieces = new Map(); // warehouse_id -> Array<{feature, origStore, destStore, isTransfer}>
+        storePolygons.forEach(s => storeAssignedPieces.set(s.store.warehouse_id, []));
+
+        storePolygons.forEach(sOrig => {
+          const origPoly = sOrig.poly;
+
+          storePolygons.forEach(sDest => {
+            const destCell = storeVoronoiMap.get(sDest.store.warehouse_id);
+            if (!destCell) return;
+
             try {
-              const intersected = turf.intersect(matchedCell, totalNetworkUnion);
-              if (intersected && intersected.geometry) {
-                optFeature = intersected;
+              const slice = turf.intersect(origPoly, destCell);
+              if (slice && turf.area(slice) > 50) {
+                storeAssignedPieces.get(sDest.store.warehouse_id).push({
+                  feature: slice,
+                  origStore: sOrig.store,
+                  destStore: sDest.store,
+                  isTransfer: (sOrig.store.warehouse_id !== sDest.store.warehouse_id)
+                });
               }
             } catch(e) {
-              console.warn('Error intersectando Voronoi con la red total:', e);
+              if (sOrig.store.warehouse_id === sDest.store.warehouse_id) {
+                storeAssignedPieces.get(sDest.store.warehouse_id).push({
+                  feature: origPoly,
+                  origStore: sOrig.store,
+                  destStore: sDest.store,
+                  isTransfer: false
+                });
+              }
             }
+          });
+        });
+
+        // Construir la propuesta optimizada para cada tienda uniendo sus piezas asignadas
+        storePolygons.forEach(s => {
+          const wId = s.store.warehouse_id;
+          const pieces = storeAssignedPieces.get(wId) || [];
+          
+          let combinedFeature = null;
+          if (pieces.length === 1) {
+            combinedFeature = pieces[0].feature;
+          } else if (pieces.length > 1) {
+            combinedFeature = pieces[0].feature;
+            for (let k = 1; k < pieces.length; k++) {
+              try {
+                const u = turf.union(combinedFeature, pieces[k].feature);
+                if (u) combinedFeature = u;
+              } catch(e) {
+                try {
+                  combinedFeature = turf.combine(turf.featureCollection([combinedFeature, pieces[k].feature])).features[0];
+                } catch(err) {}
+              }
+            }
+          } else {
+            combinedFeature = s.poly;
           }
 
-          // Si por alguna razón la intersección no devolvió geometría, respaldar con su polígono original
-          if (!optFeature) {
-            const match = storePolygons.find(item => item.store.warehouse_id === w.warehouse_id);
-            if (match) optFeature = match.poly;
-          }
+          const allPaths = extractAllPolygonPaths(combinedFeature ? combinedFeature.geometry : s.coords);
+          const areaKm2 = combinedFeature ? Number((turf.area(combinedFeature) / 1000000).toFixed(2)) : Number(s.store.coverage_area_km2 || 0);
 
-          if (optFeature && optFeature.geometry) {
-            const rawCoords = extractPolygonCoordinates(optFeature.geometry);
-            if (rawCoords && rawCoords.length >= 3) {
-              const newAreaKm2 = Number((turf.area(optFeature) / 1000000).toFixed(2));
-              optimizedStores.push({
-                warehouse_id: w.warehouse_id,
-                warehouse_name: w.warehouse_name,
-                city: w.city,
-                country: w.country,
-                coords: rawCoords,
-                area_km2: newAreaKm2,
-                projected_orders: Number(w.orders || 0)
-              });
-            }
-          }
+          optimizedStores.push({
+            warehouse_id: wId,
+            warehouse_name: s.store.warehouse_name,
+            city: s.store.city,
+            country: s.store.country,
+            paths: allPaths,
+            coords: allPaths[0] || s.coords,
+            area_km2: areaKm2,
+            base_orders: Number(s.store.orders || 0),
+            base_dmart: Number(s.store.dmart_users || 0),
+            base_peya: Number(s.store.peya_users || 0)
+          });
         });
 
         // 3. Calcular ZONAS DE TRANSFERENCIA entre pares de locales
         const transferZones = [];
-        for (let i = 0; i < optimizedStores.length; i++) {
-          const storeB = optimizedStores[i];
-          const newPolyB = coordsToTurfPolygon(storeB.coords);
-          if (!newPolyB) continue;
+        let totalTransferredDmart = 0;
+        let totalTransferredPeya = 0;
+        let totalTransferredOrders = 0;
 
-          for (let j = 0; j < storePolygons.length; j++) {
-            const storeA = storePolygons[j].store;
-            if (storeA.warehouse_id === storeB.warehouse_id) continue;
-            const oldPolyA = storePolygons[j].poly;
-            if (!oldPolyA) continue;
+        storePolygons.forEach(sDest => {
+          const pieces = storeAssignedPieces.get(sDest.store.warehouse_id) || [];
+          pieces.forEach(p => {
+            if (!p.isTransfer) return;
+            const patch = p.feature;
+            const storeA = p.origStore;
+            const storeB = p.destStore;
 
             try {
-              const transferPatch = turf.intersect(oldPolyA, newPolyB);
-              if (transferPatch && turf.area(transferPatch) > 300) {
-                const patchCoords = turfFeatureToLatLngPaths(transferPatch);
-                const centroid = turf.centroid(transferPatch);
-                const cCoord = centroid.geometry.coordinates;
+              const patchPaths = turfFeatureToLatLngPaths(patch);
+              const centroid = turf.centroid(patch);
+              const cCoord = centroid.geometry.coordinates;
 
-                const distA = turf.distance([cCoord[0], cCoord[1]], [Number(storeA.lng), Number(storeA.lat)], { units: 'kilometers' });
-                const distB = turf.distance([cCoord[0], cCoord[1]], [Number(storeB.lng), Number(storeB.lat)], { units: 'kilometers' });
-                const deltaKm = distA - distB;
-                const deltaDt = (deltaKm * 3.1);
+              const distA = turf.distance([cCoord[0], cCoord[1]], [Number(storeA.lng), Number(storeA.lat)], { units: 'kilometers' });
+              const distB = turf.distance([cCoord[0], cCoord[1]], [Number(storeB.lng), Number(storeB.lat)], { units: 'kilometers' });
+              const deltaKm = distA - distB;
+              const deltaDt = (deltaKm * 3.1);
 
-                transferZones.push({
-                  patchCoords: patchCoords,
-                  origStore: storeA.warehouse_name,
-                  destStore: storeB.warehouse_name,
-                  distA: distA,
-                  distB: distB,
-                  origRing: getDistanceRingLabel(distA),
-                  destRing: getDistanceRingLabel(distB),
-                  deltaKm: deltaKm,
-                  deltaDt: deltaDt,
-                  areaKm2: Number((turf.area(transferPatch) / 1000000).toFixed(2))
-                });
-              }
+              const patchAreaKm2 = Number((turf.area(patch) / 1000000).toFixed(2));
+              const origTotalAreaKm2 = Number(storeA.coverage_area_km2) || Number((turf.area(storeA.poly || patch) / 1000000).toFixed(2)) || 1.0;
+              const areaRatio = Math.min(1.0, Math.max(0.001, patchAreaKm2 / origTotalAreaKm2));
+
+              const dmartUsers = Math.round((Number(storeA.dmart_users) || 0) * areaRatio);
+              const peyaUsers = Math.round((Number(storeA.peya_users) || 0) * areaRatio);
+              const orders = Math.round((Number(storeA.orders) || 0) * areaRatio);
+
+              totalTransferredDmart += dmartUsers;
+              totalTransferredPeya += peyaUsers;
+              totalTransferredOrders += orders;
+
+              transferZones.push({
+                patchCoords: patchPaths,
+                origId: storeA.warehouse_id,
+                destId: storeB.warehouse_id,
+                origStore: storeA.warehouse_name,
+                destStore: storeB.warehouse_name,
+                distA: distA,
+                distB: distB,
+                origRing: getDistanceRingLabel(distA),
+                destRing: getDistanceRingLabel(distB),
+                deltaKm: deltaKm,
+                deltaDt: deltaDt,
+                dmartUsers: dmartUsers,
+                peyaUsers: peyaUsers,
+                orders: orders,
+                areaKm2: patchAreaKm2
+              });
             } catch(e) {}
-          }
-        }
-      }
+          });
+        });
 
-      calculatedProposal = {
-        stores: optimizedStores,
-        transferZones: (typeof transferZones !== 'undefined' ? transferZones : [])
-      };
+        // 4. Calcular órdenes y clientes proyectados que empezaría a tomar cada tienda
+        optimizedStores.forEach(s => {
+          let rcvOrders = 0, rcvDmart = 0, rcvPeya = 0;
+          let cedeOrders = 0, cedeDmart = 0, cedePeya = 0;
+
+          transferZones.forEach(tz => {
+            if (tz.destId === s.warehouse_id) {
+              rcvOrders += tz.orders;
+              rcvDmart += tz.dmartUsers;
+              rcvPeya += tz.peyaUsers;
+            }
+            if (tz.origId === s.warehouse_id) {
+              cedeOrders += tz.orders;
+              cedeDmart += tz.dmartUsers;
+              cedePeya += tz.peyaUsers;
+            }
+          });
+
+          s.orders_received = rcvOrders;
+          s.orders_ceded = cedeOrders;
+          s.projected_orders = s.base_orders - cedeOrders + rcvOrders;
+          s.net_orders_delta = s.projected_orders - s.base_orders;
+
+          s.dmart_received = rcvDmart;
+          s.dmart_ceded = cedeDmart;
+          s.projected_dmart = s.base_dmart - cedeDmart + rcvDmart;
+          s.net_dmart_delta = s.projected_dmart - s.base_dmart;
+        });
+
+        calculatedProposal = {
+          stores: optimizedStores,
+          transferZones: transferZones,
+          totalTransferredDmart: totalTransferredDmart,
+          totalTransferredPeya: totalTransferredPeya,
+          totalTransferredOrders: totalTransferredOrders
+        };
+      }
 
       switchPanelTab('proposal');
       setOptMapLayer('after');
