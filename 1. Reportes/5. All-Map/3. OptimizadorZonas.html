@@ -1456,35 +1456,6 @@
       ringsLayers = [];
     }
 
-    function drawRingsLayers() {
-      clearRingsLayers();
-      if (!isRingsVisible || !map) return;
-
-      const activeStores = allWarehouses.filter(w => selectedStoreIds.has(String(w.warehouse_id).trim()));
-
-      activeStores.forEach(w => {
-        if (!w.lat || !w.lng) return;
-        const center = new google.maps.LatLng(Number(w.lat), Number(w.lng));
-
-        RING_RADII_METERS.forEach((rad, rIdx) => {
-          const col = RING_COLORS[rIdx % RING_COLORS.length];
-          const circle = new google.maps.Circle({
-            center: center,
-            radius: rad,
-            map: map,
-            strokeColor: col,
-            strokeWeight: 1.8,
-            strokeOpacity: 0.85,
-            fillColor: col,
-            fillOpacity: 0.05,
-            zIndex: 15 + (RING_RADII_METERS.length - rIdx),
-            clickable: false
-          });
-          ringsLayers.push(circle);
-        });
-      });
-    }
-
     // ── COMPARACIÓN ANTES VS DESPUÉS CON TITILEO DE DIFERENCIAS ──
     function coordsToTurfPolygon(coords) {
       if (!coords || coords.length < 3) return null;
@@ -1512,6 +1483,100 @@
         return paths;
       }
       return [];
+    }
+
+    function drawRingsLayers() {
+      clearRingsLayers();
+      if (!isRingsVisible || !map) return;
+
+      const activeStores = allWarehouses.filter(w => selectedStoreIds.has(String(w.warehouse_id).trim()));
+
+      const RING_BANDS = [
+        { innerKm: 0.0, outerKm: 1.0, color: '#ea044e', fillOp: 0.28, label: '< 1 KM' },
+        { innerKm: 1.0, outerKm: 2.0, color: '#f97316', fillOp: 0.22, label: '1-2 KM' },
+        { innerKm: 2.0, outerKm: 3.5, color: '#f59e0b', fillOp: 0.18, label: '2-3.5 KM' },
+        { innerKm: 3.5, outerKm: 5.0, color: '#0284c7', fillOp: 0.14, label: '3.5-5 KM' },
+        { innerKm: 5.0, outerKm: 99.0, color: '#8b5cf6', fillOp: 0.10, label: '> 5 KM' }
+      ];
+
+      activeStores.forEach(w => {
+        if (!w.lat || !w.lng) return;
+        const centerPt = [Number(w.lng), Number(w.lat)];
+
+        // Shape de la tienda según la capa activa en el mapa
+        let coords = null;
+        if (currentMapLayer === 'after' && calculatedProposal && calculatedProposal.stores) {
+          const optS = calculatedProposal.stores.find(s => s.warehouse_id === w.warehouse_id);
+          if (optS) coords = optS.coords;
+        }
+        if (!coords) {
+          const shapeInfo = getStorePolygonCoords(w);
+          coords = shapeInfo ? shapeInfo.coords : null;
+        }
+
+        if (!coords || coords.length < 3) return;
+        const storeTurfPoly = coordsToTurfPolygon(coords);
+        if (!storeTurfPoly) return;
+
+        RING_BANDS.forEach(band => {
+          try {
+            let bandFeature = null;
+
+            if (band.innerKm === 0.0) {
+              bandFeature = turf.circle(centerPt, band.outerKm, { steps: 64, units: 'kilometers' });
+            } else if (band.outerKm >= 90.0) {
+              const innerCircle = turf.circle(centerPt, band.innerKm, { steps: 64, units: 'kilometers' });
+              bandFeature = turf.difference(storeTurfPoly, innerCircle);
+              if (bandFeature) {
+                const paths = turfFeatureToLatLngPaths(bandFeature);
+                paths.forEach(p => {
+                  const poly = new google.maps.Polygon({
+                    paths: p,
+                    map: map,
+                    strokeColor: band.color,
+                    strokeWeight: 1.4,
+                    strokeOpacity: 0.85,
+                    fillColor: band.color,
+                    fillOpacity: band.fillOp,
+                    zIndex: 25,
+                    clickable: false
+                  });
+                  ringsLayers.push(poly);
+                });
+              }
+              return;
+            } else {
+              const outerCircle = turf.circle(centerPt, band.outerKm, { steps: 64, units: 'kilometers' });
+              const innerCircle = turf.circle(centerPt, band.innerKm, { steps: 64, units: 'kilometers' });
+              bandFeature = turf.difference(outerCircle, innerCircle);
+            }
+
+            if (bandFeature) {
+              // Recortar estrictamente dentro del shape real de la tienda (igual que en Página 1)
+              const clippedInside = turf.intersect(bandFeature, storeTurfPoly);
+              if (clippedInside && clippedInside.geometry) {
+                const paths = turfFeatureToLatLngPaths(clippedInside);
+                paths.forEach(p => {
+                  const poly = new google.maps.Polygon({
+                    paths: p,
+                    map: map,
+                    strokeColor: band.color,
+                    strokeWeight: 1.4,
+                    strokeOpacity: 0.85,
+                    fillColor: band.color,
+                    fillOpacity: band.fillOp,
+                    zIndex: 25,
+                    clickable: false
+                  });
+                  ringsLayers.push(poly);
+                });
+              }
+            }
+          } catch(e) {
+            console.warn('Error calculando anillo recortado:', e);
+          }
+        });
+      });
     }
 
     function clearPulseLayers() {
