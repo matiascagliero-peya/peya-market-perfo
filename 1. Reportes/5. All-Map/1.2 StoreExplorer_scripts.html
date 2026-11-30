@@ -6084,12 +6084,55 @@
 
     // ============================================================
     // CABLE ELÉCTRICO CON CORRIENTE & FRONTERAS ANIMADAS (BORDER FLOW)
-    // Línea animada de alto voltaje que recorre el borde con dirección
+    // Línea animada de alto voltaje en grosor máximo (Negro y Verde / Negro y Rojo)
     // ============================================================
     var boundaryCablePolylines = new Map(); // whId -> google.maps.Polyline
     var boundaryAnimationTimer = null;
     var isBoundaryCableActive = true;
+    var boundaryCableTheme = 'green'; // 'green' (Negro y Verde) | 'red' (Negro y Rojo)
     var boundaryAnimOffset = 0;
+
+    function getBoundaryCableArrowSymbol() {
+      const isGreen = (boundaryCableTheme === 'green');
+      return {
+        path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+        scale: 4.5, // Grosor y tamaño máximo
+        strokeColor: isGreen ? '#000000' : '#ffffff',
+        fillColor: isGreen ? '#00ff44' : '#ff0038',
+        fillOpacity: 1.0,
+        strokeWeight: 2.0
+      };
+    }
+
+    function toggleBoundaryCableColorTheme() {
+      boundaryCableTheme = (boundaryCableTheme === 'green') ? 'red' : 'green';
+      const btn = document.getElementById('btn-cable-color-theme');
+      if (btn) {
+        if (boundaryCableTheme === 'green') {
+          btn.textContent = '🟢 Verde';
+          btn.style.color = '#00ff66';
+        } else {
+          btn.textContent = '🔴 Rojo';
+          btn.style.color = '#ff0038';
+        }
+      }
+      showToast(`Cable perimetral: Negro y ${boundaryCableTheme === 'green' ? 'Verde Neón' : 'Rojo PeYa'} (Grosor Máximo)`, 'info');
+
+      // Actualizar inmediatamente los iconos en las polilíneas activas
+      const arrowSymbol = getBoundaryCableArrowSymbol();
+      const offsetStr = boundaryAnimOffset.toFixed(1) + '%';
+      boundaryCablePolylines.forEach(poly => {
+        if (poly && poly.getMap()) {
+          poly.set('icons', [
+            {
+              icon: arrowSymbol,
+              offset: offsetStr,
+              repeat: '36px'
+            }
+          ]);
+        }
+      });
+    }
 
     function normalizePathForCable(coords, polygon = null) {
       if (polygon && typeof polygon.getPath === 'function') {
@@ -6162,7 +6205,7 @@
       return path;
     }
 
-    function createBoundaryCableForWarehouse(whId, coords, strokeColor = '#00f0ff', polygon = null) {
+    function createBoundaryCableForWarehouse(whId, coords, strokeColor = '#000000', polygon = null) {
       if (!map) return;
       const normId = String(whId).trim();
 
@@ -6172,21 +6215,13 @@
       const closedPath = normalizePathForCable(coords, polygon);
       if (!closedPath || closedPath.length < 3) return;
 
-      // Símbolo de corriente direccional: flecha cerrada en amarillo solar con borde blanco (máximo contraste sobre cian)
-      const arrowSymbol = {
-        path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-        scale: 3.5,
-        strokeColor: '#ffffff',
-        fillColor: '#ffff00',
-        fillOpacity: 1.0,
-        strokeWeight: 1.5
-      };
+      const arrowSymbol = getBoundaryCableArrowSymbol();
 
       const cablePoly = new google.maps.Polyline({
         path: closedPath,
-        strokeColor: strokeColor || '#00e5ff',
-        strokeOpacity: 0.95,
-        strokeWeight: 4.5,
+        strokeColor: '#000000', // Base de cable negro sólido
+        strokeOpacity: 1.0,
+        strokeWeight: 7.5, // Grosor máximo
         map: map,
         zIndex: 200, // Máxima prioridad por encima de polígonos (25-90) y grillas (80)
         clickable: false,
@@ -6194,7 +6229,7 @@
           {
             icon: arrowSymbol,
             offset: '0%',
-            repeat: '32px'
+            repeat: '36px'
           }
         ]
       });
@@ -6227,27 +6262,20 @@
     function startBoundaryCableAnimation() {
       if (boundaryAnimationTimer) return;
 
-      const arrowSymbol = {
-        path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-        scale: 3.5,
-        strokeColor: '#ffffff',
-        fillColor: '#ffff00',
-        fillOpacity: 1.0,
-        strokeWeight: 1.5
-      };
-
       boundaryAnimationTimer = setInterval(() => {
         if (!isBoundaryCableActive || boundaryCablePolylines.size === 0) return;
         boundaryAnimOffset = (boundaryAnimOffset + 2.0) % 100;
 
         const offsetStr = boundaryAnimOffset.toFixed(1) + '%';
+        const arrowSymbol = getBoundaryCableArrowSymbol();
+
         boundaryCablePolylines.forEach(poly => {
           if (poly && poly.getMap()) {
             poly.set('icons', [
               {
                 icon: arrowSymbol,
                 offset: offsetStr,
-                repeat: '32px'
+                repeat: '36px'
               }
             ]);
           }
