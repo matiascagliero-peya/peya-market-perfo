@@ -4900,7 +4900,7 @@
             <div style="display:flex; align-items:flex-start; gap:7px; min-width:0; flex:1;">
               <div style="margin-top:1px;">${getCountryFlagImg(w)}</div>
               <div class="whs-card-info" style="min-width:0; flex:1;">
-                <div class="whs-card-name">${w.warehouse_name}</div>
+                <div class="whs-card-name" style="${isSelected ? 'color:var(--brand-red); font-weight:800;' : ''}">${w.warehouse_name}</div>
                 <div class="whs-card-meta">
                   <span>${w.neighborhood || w.city}</span>
                   <span>•</span>
@@ -4908,9 +4908,12 @@
                 </div>
               </div>
             </div>
-            <div class="whs-card-badge" style="${isStoreActive ? 'background:#10b981; color:#ffffff;' : 'background:#64748b; color:#f8fafc;'}">
-              <span style="width:4px; height:4px; border-radius:50%; background:${isStoreActive ? '#ffffff' : '#cbd5e1'}; display:inline-block;"></span>
-              ${isStoreActive ? 'Activo' : 'Inactivo'}
+            <div style="display:flex; align-items:center; gap:4px;">
+              ${isSelected ? '<span style="display:inline-flex; align-items:center; justify-content:center; width:13px; height:13px; border-radius:50%; background:var(--brand-red); color:#fff; font-size:8.5px; font-weight:900;" title="Almacén seleccionado">✓</span>' : ''}
+              <div class="whs-card-badge" style="${isStoreActive ? 'background:#10b981; color:#ffffff;' : 'background:#64748b; color:#f8fafc;'}">
+                <span style="width:4px; height:4px; border-radius:50%; background:${isStoreActive ? '#ffffff' : '#cbd5e1'}; display:inline-block;"></span>
+                ${isStoreActive ? 'Activo' : 'Inactivo'}
+              </div>
             </div>
           </div>
 

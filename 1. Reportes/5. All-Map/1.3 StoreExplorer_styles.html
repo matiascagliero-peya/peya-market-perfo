@@ -562,9 +562,10 @@
     }
 
     .whs-card.selected {
-      border-color: var(--brand-red);
+      border-color: var(--brand-red) !important;
+      border-left: 5px solid var(--brand-red) !important;
       background: var(--bg-card-selected);
-      box-shadow: 0 2px 8px var(--brand-red-glow);
+      box-shadow: 0 3px 12px var(--brand-red-glow), 0 0 0 1px var(--brand-red);
     }
 
     .whs-card-info {
