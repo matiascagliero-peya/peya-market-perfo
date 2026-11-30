@@ -894,7 +894,14 @@
     });
 
     let heatmapZoomDebounceTimer = null;
+    let gridZoomDebounceTimer = null;
     map.addListener('zoom_changed', () => {
+      if (isGridVisible && typeof updateGridLevelOfDetail === 'function') {
+        if (gridZoomDebounceTimer) clearTimeout(gridZoomDebounceTimer);
+        gridZoomDebounceTimer = setTimeout(() => {
+          updateGridLevelOfDetail();
+        }, 25);
+      }
       if (currentHeatmapLayer && currentHeatmapLayer !== 'none') {
         const z = (map && map.getZoom) ? map.getZoom() : 12;
         if (z < 10) {
@@ -7361,6 +7368,9 @@
       }
     }
 
+    var gridCellPolygons = [];
+    var gridNumberMarkers = [];
+
     function clearGridPolygons() {
       gridPolygons.forEach(p => {
         if (p) {
@@ -7369,6 +7379,53 @@
         }
       });
       gridPolygons = [];
+      gridCellPolygons = [];
+      gridNumberMarkers = [];
+    }
+
+    function updateGridLevelOfDetail(zoom = null) {
+      if (!isGridVisible || gridPolygons.length === 0) return;
+      const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
+
+      // 1. Visibilidad de los números de usuarios: ocultar al alejarse para evitar amontonamiento
+      const showNumbers = (z >= 14);
+
+      gridNumberMarkers.forEach(m => {
+        if (m) {
+          m.setVisible(showNumbers);
+        }
+      });
+
+      // 2. Grosor y opacidad del trazo de los recuadros según la distancia (LOD adaptativo)
+      let strokeW = 1.0;
+      let strokeOp = 0.85;
+
+      if (z >= 16) {
+        strokeW = 1.3;
+        strokeOp = 0.90;
+      } else if (z === 15) {
+        strokeW = 1.0;
+        strokeOp = 0.75;
+      } else if (z === 14) {
+        strokeW = 0.60;
+        strokeOp = 0.45;
+      } else if (z === 13) {
+        strokeW = 0.30;
+        strokeOp = 0.25;
+      } else {
+        // z <= 12 (muy alejado): trazo ultra fino y suave para ver la distribución sin saturar
+        strokeW = 0.15;
+        strokeOp = 0.15;
+      }
+
+      gridCellPolygons.forEach(p => {
+        if (p) {
+          p.setOptions({
+            strokeWeight: strokeW,
+            strokeOpacity: strokeOp
+          });
+        }
+      });
     }
 
     function createGridNumberBadgeIcon(text, strokeCol = '#06b6d4') {
@@ -7770,6 +7827,7 @@
                 zIndex: 85
               });
               gridPolygons.push(centerNumberMarker);
+              gridNumberMarkers.push(centerNumberMarker);
             }
 
             const approxWidthKm = isManzanasMode ? 0.10 : (eLng - wLng) * 111.32 * Math.cos(sLat * Math.PI / 180);
@@ -7916,9 +7974,15 @@
             });
 
               gridPolygons.push(cellPoly);
+              gridCellPolygons.push(cellPoly);
           }
         }
       });
+
+      // ── AJUSTE DE NIVEL DE DETALLE ADAPTATIVO POR DISTANCIA (ZOOM) ──
+      if (typeof updateGridLevelOfDetail === 'function') {
+        updateGridLevelOfDetail(map ? map.getZoom() : 14);
+      }
     }
 
     // ── GESTIÓN DE CONSULTA ON-DEMAND A BIGQUERY CON CONFIRMACIÓN PREVIA ──
