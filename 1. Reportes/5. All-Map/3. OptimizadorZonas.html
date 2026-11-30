@@ -377,6 +377,103 @@
       z-index: 10;
     }
 
+    /* ── Tarjeta Flotante de Transferencia (Hover Card) ── */
+    .opt-hover-card {
+      position: fixed;
+      display: none;
+      pointer-events: none;
+      z-index: 99999;
+      background: var(--bg-sheet);
+      border: 1px solid var(--border-sheet);
+      border-radius: 8px;
+      padding: 10px 14px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      width: 290px;
+      font-family: 'Outfit', sans-serif;
+      backdrop-filter: blur(8px);
+      transition: opacity 0.12s ease;
+    }
+
+    .transfer-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      border-bottom: 1px solid var(--border-sheet-subtle);
+      padding-bottom: 6px;
+    }
+
+    .transfer-badge {
+      font-size: 8.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #10b981;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .transfer-savings {
+      font-size: 11px;
+      font-weight: 800;
+      color: #10b981;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .transfer-flow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg-sheet-bar);
+      border: 1px solid var(--border-sheet-subtle);
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+    }
+
+    .node-label {
+      font-size: 7.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--text-sheet-muted);
+      margin-bottom: 2px;
+    }
+
+    .node-store {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-sheet-title);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 105px;
+    }
+
+    .node-ring {
+      font-size: 9.5px;
+      font-weight: 600;
+      color: var(--text-sheet-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .transfer-arrow {
+      font-size: 14px;
+      font-weight: 800;
+      color: #10b981;
+    }
+
+    .transfer-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 9px;
+      color: var(--text-sheet-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
     /* ============================================================ */
     /* PANEL DESPLEGABLE INFERIOR (BOTTOM SHEET IDÉNTICO A PÁGINA 1) */
     /* ============================================================ */
@@ -700,6 +797,9 @@
           </div>
         </div>
       </div>
+
+      <!-- Tarjeta Flotante de Transferencia entre Tiendas y Anillos (Hover Card) -->
+      <div id="opt-transfer-card" class="opt-hover-card"></div>
     </div>
 
     <!-- Panel Lateral Analítico -->
@@ -1101,7 +1201,7 @@
 
     function loadInitialData() {
       if (SERVER_PRELOADED_DATA && SERVER_PRELOADED_DATA.warehouses) {
-        allWarehouses = SERVER_PRELOADED_DATA.warehouses.filter(w => w.is_active !== false);
+        allWarehouses = SERVER_PRELOADED_DATA.warehouses.filter(w => w.is_active !== false || (Number(w.orders) || 0) > 0);
         populateFilters();
         return;
       }
@@ -1110,7 +1210,7 @@
         google.script.run
           .withSuccessHandler((res) => {
             if (res && res.warehouses) {
-              allWarehouses = res.warehouses.filter(w => w.is_active !== false);
+              allWarehouses = res.warehouses.filter(w => w.is_active !== false || (Number(w.orders) || 0) > 0);
               populateFilters();
             }
           })
@@ -1155,12 +1255,8 @@
         citySelect.innerHTML += `<option value="${ci}">${ci}</option>`;
       });
 
-      if (cities.length > 0) {
-        citySelect.value = cities[0];
-        onSheetCityChange(cities[0]);
-      } else {
-        filterWarehouseCards();
-      }
+      citySelect.value = '';
+      filterWarehouseCards();
     }
 
     function onSheetCityChange(city) {
@@ -1498,7 +1594,89 @@
           poly.addListener('click', () => focusStoreInMap(s.warehouse_id));
           afterPolygonLayers.push(poly);
         });
+
+        // DIBUJAR ZONAS DE TRANSFERENCIA CON VENTANA EMERGENTE AL HACER HOVER
+        if (calculatedProposal.transferZones && Array.isArray(calculatedProposal.transferZones)) {
+          calculatedProposal.transferZones.forEach(tz => {
+            tz.patchCoords.forEach(path => {
+              const tPoly = new google.maps.Polygon({
+                paths: path,
+                map: map,
+                strokeColor: '#10b981',
+                strokeWeight: 2.2,
+                strokeOpacity: 0.95,
+                fillColor: '#10b981',
+                fillOpacity: 0.35,
+                zIndex: 35
+              });
+
+              tPoly.addListener('mousemove', (e) => showTransferHoverCard(e, tz));
+              tPoly.addListener('mouseout', hideTransferHoverCard);
+              afterPolygonLayers.push(tPoly);
+            });
+          });
+        }
       }
+    }
+
+    function getDistanceRingLabel(distKm) {
+      if (distKm < 1.0) return 'Anillo 1 (< 1 km)';
+      if (distKm < 2.0) return 'Anillo 2 (1-2 km)';
+      if (distKm < 3.5) return 'Anillo 3 (2-3.5 km)';
+      if (distKm < 5.0) return 'Anillo 4 (3.5-5 km)';
+      return 'Anillo 5 (> 5 km)';
+    }
+
+    function showTransferHoverCard(e, data) {
+      const card = document.getElementById('opt-transfer-card');
+      if (!card || !data) return;
+
+      const deltaKmStr = data.deltaKm >= 0 ? `-${data.deltaKm.toFixed(1)}` : `+${Math.abs(data.deltaKm).toFixed(1)}`;
+      const deltaDtStr = data.deltaDt >= 0 ? `-${data.deltaDt.toFixed(1)} min` : `+${Math.abs(data.deltaDt).toFixed(1)} min`;
+
+      card.innerHTML = `
+        <div class="transfer-card-header">
+          <span class="transfer-badge">ZONA REBALANCEADA</span>
+          <span class="transfer-savings">${deltaDtStr}</span>
+        </div>
+        <div class="transfer-flow">
+          <div style="flex:1; min-width:0;">
+            <div class="node-label">ORIGEN (ANTERIOR)</div>
+            <div class="node-store" title="${data.origStore}">${data.origStore}</div>
+            <div class="node-ring">${data.origRing} (${data.distA.toFixed(1)} km)</div>
+          </div>
+          <div class="transfer-arrow">➔</div>
+          <div style="flex:1; min-width:0; text-align:right;">
+            <div class="node-label">DESTINO (PROPUESTA)</div>
+            <div class="node-store" style="color:#10b981;" title="${data.destStore}">${data.destStore}</div>
+            <div class="node-ring" style="color:#10b981;">${data.destRing} (${data.distB.toFixed(1)} km)</div>
+          </div>
+        </div>
+        <div class="transfer-meta">
+          <span>Ahorro Dist: <b style="color:#10b981;">${deltaKmStr} km</b></span>
+          <span>•</span>
+          <span>Área: <b>${data.areaKm2.toFixed(2)} km²</b></span>
+        </div>
+      `;
+
+      card.style.display = 'block';
+
+      let mouseX = e.domEvent ? e.domEvent.clientX : (e.clientX || 0);
+      let mouseY = e.domEvent ? e.domEvent.clientY : (e.clientY || 0);
+
+      if (mouseX + 310 > window.innerWidth) mouseX = mouseX - 310;
+      else mouseX = mouseX + 15;
+
+      if (mouseY + 160 > window.innerHeight) mouseY = mouseY - 160;
+      else mouseY = mouseY + 15;
+
+      card.style.left = mouseX + 'px';
+      card.style.top = mouseY + 'px';
+    }
+
+    function hideTransferHoverCard() {
+      const card = document.getElementById('opt-transfer-card');
+      if (card) card.style.display = 'none';
     }
 
     function setOptMapLayer(layer) {
@@ -1977,7 +2155,7 @@
         const points = activeStores.map(w => turf.point([Number(w.lng), Number(w.lat)], { id: w.warehouse_id }));
         const featureColl = turf.featureCollection(points);
         const bbox = turf.bbox(totalNetworkUnion || featureColl);
-        const pad = 0.12;
+        const pad = 0.25;
         const expandedBbox = [bbox[0] - pad, bbox[1] - pad, bbox[2] + pad, bbox[3] + pad];
 
         let voronoiCells = null;
@@ -1987,13 +2165,26 @@
           console.warn('Error calculando Voronoi:', e);
         }
 
-        activeStores.forEach((w, idx) => {
+        activeStores.forEach((w) => {
           let optFeature = null;
+          const storePt = turf.point([Number(w.lng), Number(w.lat)]);
+
+          // Encontrar la celda Voronoi que CONTIENE exactamente el punto de esta tienda
+          let matchedCell = null;
+          if (voronoiCells && voronoiCells.features) {
+            matchedCell = voronoiCells.features.find(cell => {
+              try {
+                return turf.booleanPointInPolygon(storePt, cell);
+              } catch(e) {
+                return false;
+              }
+            });
+          }
 
           // Asignar a cada tienda la porción de la red total que le queda más cercana geodésicamente
-          if (voronoiCells && voronoiCells.features && voronoiCells.features[idx] && totalNetworkUnion) {
+          if (matchedCell && totalNetworkUnion) {
             try {
-              const intersected = turf.intersect(voronoiCells.features[idx], totalNetworkUnion);
+              const intersected = turf.intersect(matchedCell, totalNetworkUnion);
               if (intersected && intersected.geometry) {
                 optFeature = intersected;
               }
@@ -2024,10 +2215,53 @@
             }
           }
         });
+
+        // 3. Calcular ZONAS DE TRANSFERENCIA entre pares de locales
+        const transferZones = [];
+        for (let i = 0; i < optimizedStores.length; i++) {
+          const storeB = optimizedStores[i];
+          const newPolyB = coordsToTurfPolygon(storeB.coords);
+          if (!newPolyB) continue;
+
+          for (let j = 0; j < storePolygons.length; j++) {
+            const storeA = storePolygons[j].store;
+            if (storeA.warehouse_id === storeB.warehouse_id) continue;
+            const oldPolyA = storePolygons[j].poly;
+            if (!oldPolyA) continue;
+
+            try {
+              const transferPatch = turf.intersect(oldPolyA, newPolyB);
+              if (transferPatch && turf.area(transferPatch) > 300) {
+                const patchCoords = turfFeatureToLatLngPaths(transferPatch);
+                const centroid = turf.centroid(transferPatch);
+                const cCoord = centroid.geometry.coordinates;
+
+                const distA = turf.distance([cCoord[0], cCoord[1]], [Number(storeA.lng), Number(storeA.lat)], { units: 'kilometers' });
+                const distB = turf.distance([cCoord[0], cCoord[1]], [Number(storeB.lng), Number(storeB.lat)], { units: 'kilometers' });
+                const deltaKm = distA - distB;
+                const deltaDt = (deltaKm * 3.1);
+
+                transferZones.push({
+                  patchCoords: patchCoords,
+                  origStore: storeA.warehouse_name,
+                  destStore: storeB.warehouse_name,
+                  distA: distA,
+                  distB: distB,
+                  origRing: getDistanceRingLabel(distA),
+                  destRing: getDistanceRingLabel(distB),
+                  deltaKm: deltaKm,
+                  deltaDt: deltaDt,
+                  areaKm2: Number((turf.area(transferPatch) / 1000000).toFixed(2))
+                });
+              }
+            } catch(e) {}
+          }
+        }
       }
 
       calculatedProposal = {
-        stores: optimizedStores
+        stores: optimizedStores,
+        transferZones: (typeof transferZones !== 'undefined' ? transferZones : [])
       };
 
       switchPanelTab('proposal');
