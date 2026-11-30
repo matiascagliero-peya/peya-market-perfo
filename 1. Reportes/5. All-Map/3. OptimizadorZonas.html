@@ -1652,6 +1652,21 @@
             <div class="node-ring" style="color:#10b981;">${data.destRing} (${data.distB.toFixed(1)} km)</div>
           </div>
         </div>
+        <div style="background:var(--bg-sheet-bar); border:1px solid var(--border-sheet-subtle); border-radius:6px; padding:6px 10px; margin-bottom:8px;">
+          <div style="font-size:8px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase; margin-bottom:4px;">Demanda Reasignada:</div>
+          <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:2px;">
+            <span style="color:var(--text-sheet-muted);">Dmart MAUs:</span>
+            <span style="font-weight:700; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">${(data.dmartUsers || 0).toLocaleString('es-AR')} usuarios</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:2px;">
+            <span style="color:var(--text-sheet-muted);">PeYa MAUs en Zona:</span>
+            <span style="font-weight:700; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">${(data.peyaUsers || 0).toLocaleString('es-AR')} clientes</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:10px;">
+            <span style="color:var(--text-sheet-muted);">Pedidos Reasignados:</span>
+            <span style="font-weight:700; color:#10b981; font-family:'JetBrains Mono',monospace;">${(data.orders || 0).toLocaleString('es-AR')} órd/mes</span>
+          </div>
+        </div>
         <div class="transfer-meta">
           <span>Ahorro Dist: <b style="color:#10b981;">${deltaKmStr} km</b></span>
           <span>•</span>
@@ -1664,10 +1679,10 @@
       let mouseX = e.domEvent ? e.domEvent.clientX : (e.clientX || 0);
       let mouseY = e.domEvent ? e.domEvent.clientY : (e.clientY || 0);
 
-      if (mouseX + 310 > window.innerWidth) mouseX = mouseX - 310;
+      if (mouseX + 320 > window.innerWidth) mouseX = mouseX - 320;
       else mouseX = mouseX + 15;
 
-      if (mouseY + 160 > window.innerHeight) mouseY = mouseY - 160;
+      if (mouseY + 220 > window.innerHeight) mouseY = mouseY - 220;
       else mouseY = mouseY + 15;
 
       card.style.left = mouseX + 'px';
@@ -2350,20 +2365,77 @@
       const matrixEl = document.getElementById('opt-store-transfer-matrix');
       if (matrixEl) {
         matrixEl.innerHTML = '';
+
+        const totalDmart = calculatedProposal.totalTransferredDmart || 0;
+        const totalPeya = calculatedProposal.totalTransferredPeya || 0;
+        const totalOrds = calculatedProposal.totalTransferredOrders || 0;
+
+        // Tarjeta Ejecutiva de Flujo Total de la Red
+        matrixEl.innerHTML += `
+          <div style="background:var(--bg-sheet-bar); border:1px solid var(--border-sheet); border-radius:6px; padding:10px 12px; margin-bottom:10px;">
+            <div style="font-size:9.5px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase; margin-bottom:6px;">
+              Rebalanceo Global de la Red (Demanda Total)
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; text-align:center;">
+              <div style="background:var(--bg-sheet); border:1px solid var(--border-sheet-subtle); border-radius:4px; padding:6px 4px;">
+                <div style="font-size:7.5px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase;">Dmart MAUs</div>
+                <div style="font-size:12px; font-weight:800; color:#10b981; font-family:'JetBrains Mono',monospace;">${totalDmart.toLocaleString('es-AR')}</div>
+                <div style="font-size:8px; color:var(--text-sheet-muted);">reubicados</div>
+              </div>
+              <div style="background:var(--bg-sheet); border:1px solid var(--border-sheet-subtle); border-radius:4px; padding:6px 4px;">
+                <div style="font-size:7.5px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase;">PeYa Totales</div>
+                <div style="font-size:12px; font-weight:800; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">${totalPeya.toLocaleString('es-AR')}</div>
+                <div style="font-size:8px; color:var(--text-sheet-muted);">en zona migran</div>
+              </div>
+              <div style="background:var(--bg-sheet); border:1px solid var(--border-sheet-subtle); border-radius:4px; padding:6px 4px;">
+                <div style="font-size:7.5px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase;">Órdenes</div>
+                <div style="font-size:12px; font-weight:800; color:#10b981; font-family:'JetBrains Mono',monospace;">${totalOrds.toLocaleString('es-AR')}</div>
+                <div style="font-size:8px; color:var(--text-sheet-muted);">pasan a cercanía</div>
+              </div>
+            </div>
+          </div>
+        `;
+
+        // Detalle por tienda
         calculatedProposal.stores.forEach(s => {
           const w = allWarehouses.find(item => String(item.warehouse_id).trim() === s.warehouse_id);
           const curArea = w ? Number(w.coverage_area_km2 || 0) : 0;
           const deltaArea = (s.area_km2 - curArea).toFixed(1);
 
+          let rcvDmart = 0, rcvOrds = 0;
+          let cedeDmart = 0, cedeOrds = 0;
+
+          if (calculatedProposal.transferZones) {
+            calculatedProposal.transferZones.forEach(tz => {
+              if (tz.destId === s.warehouse_id) {
+                rcvDmart += (tz.dmartUsers || 0);
+                rcvOrds += (tz.orders || 0);
+              }
+              if (tz.origId === s.warehouse_id) {
+                cedeDmart += (tz.dmartUsers || 0);
+                cedeOrds += (tz.orders || 0);
+              }
+            });
+          }
+
+          const flowText = (rcvDmart > 0 || cedeDmart > 0)
+            ? `<div style="font-size:8.5px; color:var(--text-sheet-muted); margin-top:3px; font-family:'JetBrains Mono',monospace;">
+                <span style="color:#10b981;">+${rcvDmart.toLocaleString('es-AR')} Dmart (${rcvOrds.toLocaleString('es-AR')} órd)</span>
+                <span> • </span>
+                <span style="color:#f59e0b;">-${cedeDmart.toLocaleString('es-AR')} Dmart (${cedeOrds.toLocaleString('es-AR')} órd)</span>
+               </div>`
+            : '';
+
           matrixEl.innerHTML += `
             <div class="store-pick-card" onclick="focusStoreInMap('${s.warehouse_id}')" style="margin-bottom:6px; background:var(--bg-sheet-bar); border:1px solid var(--border-sheet); border-radius:6px; padding:7px 10px; display:flex; align-items:center; justify-content:space-between; cursor:pointer;">
-              <div>
+              <div style="flex:1; min-width:0; padding-right:8px;">
                 <div style="font-size:11px; font-weight:700; color:var(--text-sheet-title);">${s.warehouse_name}</div>
                 <div style="font-size:9.5px; color:var(--text-sheet-muted); font-family:'JetBrains Mono',monospace;">
                   <span>Shape: ${s.area_km2} km² (${deltaArea >= 0 ? '+' : ''}${deltaArea})</span>
                   <span>•</span>
                   <span style="color:#10b981;">Ahorro DT: -7.5 min</span>
                 </div>
+                ${flowText}
               </div>
               <button type="button" class="opt-btn opt-btn-secondary" style="padding:2px 8px; font-size:9.5px;" onclick="copySpecificStoreWkt('${s.warehouse_id}', event)">
                 WKT
