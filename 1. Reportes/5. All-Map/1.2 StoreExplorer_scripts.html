@@ -3509,6 +3509,11 @@
     }
 
     function showHoverCardForWarehouse(w, latLng, isInsideCoverage = true, activePartnerObj = null) {
+      // Si los cuadrantes están visibles, no intervenir: los cuadrantes manejan su propio hover card
+      if (isGridVisible) {
+        return;
+      }
+
       // REGLA ESTRICTA: Si el cursor no está dentro del polígono de cobertura (ej. zona gris de anillos), jamás activar
       if (!isInsideCoverage || !isPointInsideWarehouseCoverage(w, latLng)) {
         if (hoverInfoWindow) hoverInfoWindow.close();
@@ -3604,6 +3609,7 @@
       const baseOpacity = polygon.fillOpacity || 0.16;
 
       polygon.addListener('mouseover', (e) => {
+        if (isGridVisible) return;
         if (!isRingsVisible) {
           polygon.setOptions({
             strokeWeight: baseWeight + 1.2,
@@ -3615,10 +3621,12 @@
       });
 
       polygon.addListener('mousemove', (e) => {
+        if (isGridVisible) return;
         showHoverCardForWarehouse(w, e.latLng, true, activePartnerObj);
       });
 
       polygon.addListener('mouseout', () => {
+        if (isGridVisible) return;
         polygon.setOptions({
           strokeWeight: baseWeight,
           strokeColor: baseStroke,
@@ -7333,13 +7341,20 @@
               if (!hoverInfoWindow) {
                 hoverInfoWindow = new google.maps.InfoWindow({
                   disableAutoPan: true,
-                  pixelOffset: new google.maps.Size(0, -16)
+                  headerDisabled: true,
+                  pixelOffset: new google.maps.Size(0, -30)
+                });
+              } else {
+                hoverInfoWindow.setOptions({
+                  disableAutoPan: true,
+                  headerDisabled: true,
+                  pixelOffset: new google.maps.Size(0, -30)
                 });
               }
 
               const popupPos = (e && e.latLng) ? e.latLng : centerPt;
               hoverInfoWindow.setContent(`
-                <div style="font-family:'Outfit',sans-serif; padding:7px 10px; min-width:200px; font-size:11px; background:${cardBg}; border-radius:6px; border:1px solid ${cardBorderCol}; box-shadow:0 6px 20px rgba(0,0,0,0.35);">
+                <div style="pointer-events:none; font-family:'Outfit',sans-serif; padding:7px 10px; min-width:200px; font-size:11px; background:${cardBg}; border-radius:6px; border:1px solid ${cardBorderCol}; box-shadow:0 6px 20px rgba(0,0,0,0.35);">
                   <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;">
                     <span style="color:${strokeCol}; font-size:9.5px; text-transform:uppercase; font-weight:800;">${cellTitle}</span>
                     ${statusTag}
@@ -7353,11 +7368,18 @@
               hoverInfoWindow.open(map);
             });
 
+            cellPoly.addListener('mousemove', function(e) {
+              if (hoverInfoWindow && e && e.latLng) {
+                hoverInfoWindow.setPosition(e.latLng);
+              }
+            });
+
             cellPoly.addListener('click', function(e) {
               if (!hoverInfoWindow) {
                 hoverInfoWindow = new google.maps.InfoWindow({
                   disableAutoPan: true,
-                  pixelOffset: new google.maps.Size(0, -16)
+                  headerDisabled: true,
+                  pixelOffset: new google.maps.Size(0, -30)
                 });
               }
               const popupPos = (e && e.latLng) ? e.latLng : centerPt;
