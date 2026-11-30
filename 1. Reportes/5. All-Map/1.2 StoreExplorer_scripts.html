@@ -3214,6 +3214,7 @@
         .trim();
       s = s.replace(/^(ar|uy|cl|pe|ec|do)\s*[_0-9]*\s*/, ''); // Quita prefijo de país y número (AR_5_Martinez -> martinez)
       s = s.replace(/^dmart\s*/, '');
+      s = s.replace(/\b(ii|iii|iv|v|off|darkstore|whs|store)\b/g, ''); // Quita sufijos como II, OFF (ej. Martinez II -> martinez)
       return s.trim();
     }
 
