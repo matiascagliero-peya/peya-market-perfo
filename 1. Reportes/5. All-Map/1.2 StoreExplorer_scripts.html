@@ -6078,57 +6078,123 @@
           activePartner: activePartnerObj,
           coverageAreaKm2: activeAreaKm2
         });
-        createBoundaryCableForWarehouse(pId, coords, '#00f0ff');
+        createBoundaryCableForWarehouse(pId, coords, '#00f0ff', polygon);
       }
     }
 
     // ============================================================
     // CABLE ELÉCTRICO CON CORRIENTE & FRONTERAS ANIMADAS (BORDER FLOW)
-    // Línea animada que recorre el perímetro de almacenes como un cable
+    // Línea animada de alto voltaje que recorre el borde con dirección
     // ============================================================
     var boundaryCablePolylines = new Map(); // whId -> google.maps.Polyline
     var boundaryAnimationTimer = null;
     var isBoundaryCableActive = true;
     var boundaryAnimOffset = 0;
 
-    function createBoundaryCableForWarehouse(whId, coords, strokeColor = '#00f0ff') {
-      if (!map || !coords || coords.length < 3) return;
+    function normalizePathForCable(coords, polygon = null) {
+      if (polygon && typeof polygon.getPath === 'function') {
+        try {
+          const gPath = polygon.getPath();
+          if (gPath && gPath.getLength && gPath.getLength() >= 3) {
+            const arr = [];
+            for (let i = 0; i < gPath.getLength(); i++) {
+              const pt = gPath.getAt(i);
+              arr.push({ lat: pt.lat(), lng: pt.lng() });
+            }
+            if (arr.length >= 3) {
+              const first = arr[0];
+              const last = arr[arr.length - 1];
+              if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
+                arr.push({ lat: first.lat, lng: first.lng });
+              }
+              return arr;
+            }
+          }
+        } catch(e) {}
+      }
+
+      if (!coords) return [];
+
+      let raw = coords;
+      while (Array.isArray(raw) && raw.length > 0 && Array.isArray(raw[0])) {
+        if (typeof raw[0][0] === 'number' && typeof raw[0][1] === 'number' && raw[0].length === 2) {
+          break;
+        }
+        raw = raw[0];
+      }
+
+      if (!Array.isArray(raw) || raw.length < 3) return [];
+
+      const path = [];
+      raw.forEach(pt => {
+        if (!pt) return;
+        let lat, lng;
+        if (typeof pt.lat === 'function') {
+          lat = pt.lat();
+          lng = pt.lng();
+        } else if (pt.lat !== undefined && pt.lng !== undefined) {
+          lat = Number(pt.lat);
+          lng = Number(pt.lng);
+        } else if (Array.isArray(pt) && pt.length >= 2) {
+          const p1 = Number(pt[0]);
+          const p2 = Number(pt[1]);
+          if (Math.abs(p1) > Math.abs(p2)) {
+            lat = p2;
+            lng = p1;
+          } else {
+            lat = p1;
+            lng = p2;
+          }
+        }
+        if (!isNaN(lat) && !isNaN(lng) && lat !== 0) {
+          path.push({ lat: lat, lng: lng });
+        }
+      });
+
+      if (path.length > 0) {
+        const first = path[0];
+        const last = path[path.length - 1];
+        if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
+          path.push({ lat: first.lat, lng: first.lng });
+        }
+      }
+
+      return path;
+    }
+
+    function createBoundaryCableForWarehouse(whId, coords, strokeColor = '#00f0ff', polygon = null) {
+      if (!map) return;
       const normId = String(whId).trim();
 
       removeBoundaryCableForWarehouse(normId);
       if (!isBoundaryCableActive) return;
 
-      const closedPath = coords.map(pt => ({ lat: Number(pt.lat), lng: Number(pt.lng) }));
-      if (closedPath.length > 0) {
-        const first = closedPath[0];
-        const last = closedPath[closedPath.length - 1];
-        if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
-          closedPath.push({ lat: first.lat, lng: first.lng });
-        }
-      }
+      const closedPath = normalizePathForCable(coords, polygon);
+      if (!closedPath || closedPath.length < 3) return;
 
+      // Símbolo de corriente direccional: flecha cerrada en amarillo solar con borde blanco (máximo contraste sobre cian)
       const arrowSymbol = {
         path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-        scale: 2.3,
+        scale: 3.5,
         strokeColor: '#ffffff',
-        fillColor: strokeColor,
+        fillColor: '#ffff00',
         fillOpacity: 1.0,
-        strokeWeight: 1.2
+        strokeWeight: 1.5
       };
 
       const cablePoly = new google.maps.Polyline({
         path: closedPath,
-        strokeColor: strokeColor,
-        strokeOpacity: 0.90,
-        strokeWeight: 3.5,
+        strokeColor: strokeColor || '#00e5ff',
+        strokeOpacity: 0.95,
+        strokeWeight: 4.5,
         map: map,
-        zIndex: 42,
+        zIndex: 200, // Máxima prioridad por encima de polígonos (25-90) y grillas (80)
         clickable: false,
         icons: [
           {
             icon: arrowSymbol,
             offset: '0%',
-            repeat: '28px'
+            repeat: '32px'
           }
         ]
       });
@@ -6163,16 +6229,16 @@
 
       const arrowSymbol = {
         path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-        scale: 2.5,
+        scale: 3.5,
         strokeColor: '#ffffff',
-        fillColor: '#00ffff',
+        fillColor: '#ffff00',
         fillOpacity: 1.0,
-        strokeWeight: 1.2
+        strokeWeight: 1.5
       };
 
       boundaryAnimationTimer = setInterval(() => {
         if (!isBoundaryCableActive || boundaryCablePolylines.size === 0) return;
-        boundaryAnimOffset = (boundaryAnimOffset + 1.8) % 100;
+        boundaryAnimOffset = (boundaryAnimOffset + 2.0) % 100;
 
         const offsetStr = boundaryAnimOffset.toFixed(1) + '%';
         boundaryCablePolylines.forEach(poly => {
@@ -6181,7 +6247,7 @@
               {
                 icon: arrowSymbol,
                 offset: offsetStr,
-                repeat: '26px'
+                repeat: '32px'
               }
             ]);
           }
@@ -6211,10 +6277,11 @@
         showToast('Línea de corriente perimetral desactivada', 'info');
       } else {
         activePolygonsMap.forEach((entry, normId) => {
-          if (entry && entry.coords) {
-            createBoundaryCableForWarehouse(normId, entry.coords, '#00f0ff');
+          if (entry && (entry.polygon || entry.coords)) {
+            createBoundaryCableForWarehouse(normId, entry.coords, '#00f0ff', entry.polygon);
           }
         });
+        startBoundaryCableAnimation();
         showToast('Línea de corriente (Cable con dirección) activada', 'success');
       }
     }
@@ -6981,8 +7048,8 @@
       // 6. Asegurar que las líneas perimetrales (cables de corriente con dirección) estén activas
       if (isBoundaryCableActive) {
         activePolygonsMap.forEach((entry, normId) => {
-          if (entry && entry.coords && !boundaryCablePolylines.has(normId)) {
-            createBoundaryCableForWarehouse(normId, entry.coords, '#00f0ff');
+          if (entry && (entry.polygon || entry.coords)) {
+            createBoundaryCableForWarehouse(normId, entry.coords, '#00f0ff', entry.polygon);
           }
         });
         startBoundaryCableAnimation();
