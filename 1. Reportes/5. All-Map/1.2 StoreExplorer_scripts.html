@@ -383,7 +383,7 @@
     var activeInfoWindowVerticalKey = null;
     var currentDetailWarehouseId = null;
     var isGridVisible = false;
-    var gridDivisionCount = 'manzanas';
+    var gridDivisionCount = 32;
     var gridPolygons = [];
     var gridUsersDataCache = new Map();
     var currentStoreGridCells = [];
@@ -594,10 +594,21 @@
       isAppBootstrapped = true;
       window.logLiveDebug('Arranque bootstrapStoreExplorer iniciado');
 
-      // 0. Restaurar caché persistente de cuadrículas y usuarios calculados
+      // 0. Restaurar caché persistente y purgar automáticamente datos de más de 30 días (conservando shapes)
       try {
         initGridUsersDataCache();
+        if (typeof purgeAllDataOlderThan30Days === 'function') {
+          purgeAllDataOlderThan30Days();
+        }
       } catch(eCache) {}
+
+      // Configurar selector de cuadrantes a 32x32 por defecto
+      try {
+        const gridSelect = document.getElementById('grid-divisions-select');
+        if (gridSelect) gridSelect.value = '32';
+        const gridLabel = document.getElementById('grid-divisions-label');
+        if (gridLabel) gridLabel.textContent = '32×32 (1.024)';
+      } catch(eGridDef) {}
 
       // 1. Cargar datos e interfaz de inmediato (totalmente independiente del mapa)
       try {
@@ -6707,9 +6718,12 @@
 
     // ============================================================
     // RECUADROS / CUADRÍCULAS DE ANÁLISIS DE COBERTURA & BIGQUERY
+    // Política de expiración a 30 días para datos cacheados (shapes 100% conservados)
     // ============================================================
+    const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000; // 30 días exactos en ms
+
     isGridVisible = isGridVisible || false;
-    gridDivisionCount = gridDivisionCount || 8;
+    gridDivisionCount = gridDivisionCount || 32;
     gridPolygons = gridPolygons || [];
     gridUsersDataCache = gridUsersDataCache || new Map(); // key: `${whId}__${month}__${divisions}` -> { cellId: { total_users, plus_users } }
     currentStoreGridCells = currentStoreGridCells || []; // celdas activas listas para BigQuery
@@ -6717,12 +6731,35 @@
     function initGridUsersDataCache() {
       try {
         const stored = localStorage.getItem('mapster_grid_cache_v2');
+        const timestampsStr = localStorage.getItem('mapster_grid_cache_timestamps');
+        const timestamps = timestampsStr ? JSON.parse(timestampsStr) : {};
+        const now = Date.now();
+        let expiredCount = 0;
+
         if (stored) {
           const parsed = JSON.parse(stored);
+          const validEntries = {};
+          const validTimestamps = {};
+
           Object.entries(parsed).forEach(([k, v]) => {
-            gridUsersDataCache.set(k, v);
+            const entryTs = timestamps[k] || 0;
+            // Si el registro de datos tiene más de 30 días, se purga para no mostrar data vieja
+            if (entryTs && (now - entryTs > THIRTY_DAYS_MS)) {
+              expiredCount++;
+            } else {
+              gridUsersDataCache.set(k, v);
+              validEntries[k] = v;
+              validTimestamps[k] = entryTs || now;
+            }
           });
-          window.logLiveDebug(`[Caché Cuadrantes] ${gridUsersDataCache.size} cuadrículas restauradas desde almacenamiento local`, 'info');
+
+          if (expiredCount > 0) {
+            localStorage.setItem('mapster_grid_cache_v2', JSON.stringify(validEntries));
+            localStorage.setItem('mapster_grid_cache_timestamps', JSON.stringify(validTimestamps));
+            window.logLiveDebug(`[Auto-Purge 30d] Se eliminaron ${expiredCount} cuadrículas con datos de más de 30 días.`, 'info');
+          }
+
+          window.logLiveDebug(`[Caché Cuadrantes] ${gridUsersDataCache.size} cuadrículas vigentes restauradas (TTL: 30d)`, 'info');
         }
       } catch(e) {
         console.warn('Error leyendo caché de cuadrantes:', e);
@@ -6732,13 +6769,71 @@
     function persistGridUsersDataCache() {
       try {
         const obj = {};
+        const timestampsStr = localStorage.getItem('mapster_grid_cache_timestamps');
+        const timestamps = timestampsStr ? JSON.parse(timestampsStr) : {};
+        const now = Date.now();
+
         gridUsersDataCache.forEach((v, k) => {
           obj[k] = v;
+          if (!timestamps[k]) {
+            timestamps[k] = now;
+          }
         });
         localStorage.setItem('mapster_grid_cache_v2', JSON.stringify(obj));
+        localStorage.setItem('mapster_grid_cache_timestamps', JSON.stringify(timestamps));
         window.logLiveDebug(`[Caché Cuadrantes] ${gridUsersDataCache.size} cuadrículas guardadas en almacenamiento local persistente`, 'info');
       } catch(e) {
         console.warn('Error guardando caché de cuadrantes:', e);
+      }
+    }
+
+    function purgeAllDataOlderThan30Days() {
+      const now = Date.now();
+      try {
+        // 1. Purgar metadatos de zonas guardadas y puntos de heatmap en localStorage e IndexedDB
+        let metaIndex = [];
+        try {
+          metaIndex = JSON.parse(localStorage.getItem('allmap_saved_zones_metadata') || '[]');
+        } catch(e) {}
+
+        const freshMeta = [];
+        let purgedZones = 0;
+        metaIndex.forEach(zone => {
+          const age = now - (zone.timestamp || 0);
+          if (age > THIRTY_DAYS_MS) {
+            purgedZones++;
+            if (zone.storageKey) {
+              try { localStorage.removeItem(zone.storageKey); } catch(e) {}
+            }
+            if (zone.key && typeof idbDeleteHeatmapPoints === 'function') {
+              idbDeleteHeatmapPoints(zone.key);
+            }
+          } else {
+            freshMeta.push(zone);
+          }
+        });
+
+        if (purgedZones > 0) {
+          localStorage.setItem('allmap_saved_zones_metadata', JSON.stringify(freshMeta));
+          window.logLiveDebug(`[Auto-Purge 30d] Se eliminaron ${purgedZones} zonas guardadas con más de 30 días de antigüedad`, 'info');
+          if (typeof updateHeatmapMemoryStatusUI === 'function') updateHeatmapMemoryStatusUI();
+        }
+
+        // 2. Purgar caché de clima viejo
+        Object.keys(localStorage).forEach(key => {
+          if (key.startsWith('mapster_weather_')) {
+            const datePart = key.replace('mapster_weather_', '');
+            const wDate = new Date(datePart);
+            if (!isNaN(wDate.getTime()) && (now - wDate.getTime() > THIRTY_DAYS_MS)) {
+              localStorage.removeItem(key);
+            }
+          }
+        });
+
+        // 3. Regla inmutable: Los SHAPES (polígonos de almacenes y cobertura) no se tocan jamás para que el mapa conserve su geometría
+        window.logLiveDebug('[Auto-Purge 30d] Verificación de expiración completada: shapes de almacenes 100% preservados.', 'info');
+      } catch(err) {
+        console.warn('Error en purgeAllDataOlderThan30Days:', err);
       }
     }
 
@@ -6786,7 +6881,7 @@
       if (count === 'manzanas') {
         gridDivisionCount = 'manzanas';
       } else {
-        gridDivisionCount = parseInt(count, 10) || 8;
+        gridDivisionCount = parseInt(count, 10) || 32;
       }
       const label = document.getElementById('grid-divisions-label');
       if (label) {
@@ -6966,6 +7061,9 @@
             const wLng = minLng + c * stepLng;
             const eLng = Math.min(maxLng, minLng + (c + 1) * stepLng);
 
+            // Centro del cuadrante en scope global de la celda
+            const centerPt = new google.maps.LatLng((sLat + nLat) / 2, (wLng + eLng) / 2);
+
             const cellPath = [
               { lat: sLat, lng: wLng },
               { lat: nLat, lng: wLng },
@@ -6998,7 +7096,6 @@
 
             // Fallback si Turf no intersecta o está en los límites del shape
             if (!clippedPath) {
-              const centerPt = new google.maps.LatLng((sLat + nLat) / 2, (wLng + eLng) / 2);
               let intersects = false;
               if (entry.polygon && google.maps.geometry && google.maps.geometry.poly) {
                 intersects = google.maps.geometry.poly.containsLocation(centerPt, entry.polygon);
@@ -7074,7 +7171,7 @@
               fillColor: fillCol,
               fillOpacity: baseFillOpacity,
               map: map,
-              zIndex: 35,
+              zIndex: 80,
               clickable: true
             });
 
@@ -7174,28 +7271,39 @@
                 ? `1 Manzana Urbana (~100m × 100m • 0.01 km²)`
                 : `Área: ~${approxAreaKm2} km² (${approxWidthKm.toFixed(2)} × ${approxHeightKm.toFixed(2)} km)`;
 
-              if (hoverInfoWindow) {
-                hoverInfoWindow.setContent(`
-                  <div style="font-family:'Outfit',sans-serif; padding:7px 10px; min-width:200px; font-size:11px; background:${cardBg}; border-radius:6px; border:1px solid ${cardBorderCol}; box-shadow:0 6px 20px rgba(0,0,0,0.35);">
-                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;">
-                      <span style="color:${strokeCol}; font-size:9.5px; text-transform:uppercase; font-weight:800;">${cellTitle}</span>
-                      ${statusTag}
-                    </div>
-                    <div style="font-weight:800; font-size:12px; color:${cardTitleCol};">${whsObj.warehouse_name || 'Almacén'}</div>
-                    <div style="font-size:9.5px; color:${cardMutedCol}; font-family:'JetBrains Mono',monospace;">${areaLabel}</div>
-                    ${userMetricsHtml}
-                  </div>
-                `);
-                hoverInfoWindow.setPosition(e.latLng || centerPt);
-                hoverInfoWindow.open(map);
+              if (!hoverInfoWindow) {
+                hoverInfoWindow = new google.maps.InfoWindow({
+                  disableAutoPan: true,
+                  pixelOffset: new google.maps.Size(0, -16)
+                });
               }
+
+              const popupPos = (e && e.latLng) ? e.latLng : centerPt;
+              hoverInfoWindow.setContent(`
+                <div style="font-family:'Outfit',sans-serif; padding:7px 10px; min-width:200px; font-size:11px; background:${cardBg}; border-radius:6px; border:1px solid ${cardBorderCol}; box-shadow:0 6px 20px rgba(0,0,0,0.35);">
+                  <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;">
+                    <span style="color:${strokeCol}; font-size:9.5px; text-transform:uppercase; font-weight:800;">${cellTitle}</span>
+                    ${statusTag}
+                  </div>
+                  <div style="font-weight:800; font-size:12px; color:${cardTitleCol};">${whsObj.warehouse_name || 'Almacén'}</div>
+                  <div style="font-size:9.5px; color:${cardMutedCol}; font-family:'JetBrains Mono',monospace;">${areaLabel}</div>
+                  ${userMetricsHtml}
+                </div>
+              `);
+              hoverInfoWindow.setPosition(popupPos);
+              hoverInfoWindow.open(map);
             });
 
             cellPoly.addListener('click', function(e) {
-              if (hoverInfoWindow) {
-                hoverInfoWindow.setPosition(e.latLng || centerPt);
-                hoverInfoWindow.open(map);
+              if (!hoverInfoWindow) {
+                hoverInfoWindow = new google.maps.InfoWindow({
+                  disableAutoPan: true,
+                  pixelOffset: new google.maps.Size(0, -16)
+                });
               }
+              const popupPos = (e && e.latLng) ? e.latLng : centerPt;
+              hoverInfoWindow.setPosition(popupPos);
+              hoverInfoWindow.open(map);
             });
 
             cellPoly.addListener('mouseout', function() {
@@ -8147,6 +8255,22 @@
         });
       } catch(e) {
         return null;
+      }
+    }
+
+    async function idbDeleteHeatmapPoints(key) {
+      try {
+        const db = await openHeatmapIndexedDB();
+        if (!db) return false;
+        return new Promise((resolve) => {
+          const tx = db.transaction(IDB_HEATMAP_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_HEATMAP_STORE);
+          store.delete(key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch(e) {
+        return false;
       }
     }
 
