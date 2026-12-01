@@ -242,33 +242,42 @@
       const input = document.getElementById(`search-filter-${type}`);
       if (!menu || !input) return;
 
+      // MANDATO: Cerrar todos los demás menús para que solo haya UNO abierto a la vez
+      ['country', 'city', 'neighborhood', 'rings-store'].forEach(t => {
+        if (t !== type) {
+          const other = document.getElementById(`menu-filter-${t}`);
+          if (other) other.style.display = 'none';
+        }
+      });
+      const verticalMenu = document.getElementById('vertical-dropdown-menu');
+      if (verticalMenu) verticalMenu.style.display = 'none';
+      const unifiedDateMenu = document.getElementById('unified-date-dropdown-menu');
+      if (unifiedDateMenu) unifiedDateMenu.style.display = 'none';
+
       if (menu.parentElement !== document.body) {
         document.body.appendChild(menu);
       }
 
       const rect = input.getBoundingClientRect();
+      const zoomFactor = parseFloat(document.body.style.zoom) || 1.0;
+      const zF = zoomFactor > 0 ? zoomFactor : 1.0;
+
+      // Compensar la escala de zoom del body para que encaje 1:1 con el input
+      const scaledLeft = rect.left / zF;
+      const scaledWidth = Math.max(210, rect.width / zF);
+      const scaledBottom = (window.innerHeight - rect.top + 6) / zF;
+      const spaceAbove = (rect.top - 16) / zF;
+
       menu.style.position = 'fixed';
-      menu.style.left = `${rect.left}px`;
-      menu.style.width = `${Math.max(190, rect.width)}px`;
-      menu.style.zIndex = '9999999';
-
-      const spaceBelow = window.innerHeight - rect.bottom - 12;
-      const spaceAbove = rect.top - 12;
-      const maxMenuHeight = 240;
-
-      // Desplegar hacia ARRIBA (hacia el mapa, donde siempre hay espacio amplio y libre)
-      if (spaceAbove >= 130 || spaceAbove >= spaceBelow) {
-        menu.style.bottom = `${window.innerHeight - rect.top + 4}px`;
-        menu.style.top = 'auto';
-        menu.style.maxHeight = `${Math.min(maxMenuHeight, spaceAbove)}px`;
-        menu.style.boxShadow = '0 -14px 35px rgba(0, 0, 0, 0.40)';
-      } else {
-        // Desplegar hacia ABAJO
-        menu.style.top = `${rect.bottom + 4}px`;
-        menu.style.bottom = 'auto';
-        menu.style.maxHeight = `${Math.min(maxMenuHeight, spaceBelow)}px`;
-        menu.style.boxShadow = '0 14px 35px rgba(0, 0, 0, 0.40)';
-      }
+      menu.style.left = `${scaledLeft.toFixed(1)}px`;
+      menu.style.width = `${scaledWidth.toFixed(1)}px`;
+      // MANDATO: Siempre abrir hacia ARRIBA (hacia el espacio despejado del mapa) completo sin cortarse
+      menu.style.bottom = `${scaledBottom.toFixed(1)}px`;
+      menu.style.top = 'auto';
+      menu.style.maxHeight = `${Math.min(340, Math.max(160, spaceAbove))}px`;
+      menu.style.overflowY = 'auto';
+      menu.style.zIndex = '99999999';
+      menu.style.boxShadow = '0 -16px 38px rgba(0, 0, 0, 0.45)';
       menu.style.display = 'block';
     }
 
@@ -6206,16 +6215,24 @@
       return hex;
     }
 
+    var arrowSymbolCache = new Map();
     function getBoundaryCableArrowSymbol(arrowColor = '#ea044e') {
+      const isRings = Boolean(isRingsVisible);
+      const cacheKey = `${arrowColor}__${isRings ? 'rings' : 'norm'}`;
+      if (arrowSymbolCache.has(cacheKey)) {
+        return arrowSymbolCache.get(cacheKey);
+      }
       const brightColor = brightenColorForBlackLine(arrowColor);
-      return {
+      const sym = {
         path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
         scale: 1.55, // Tamaño nítido y claro dentro del cable
-        strokeColor: '#ffffff', // Borde blanco nítido para máximo contraste contra el fondo negro
-        strokeWeight: 1.2,
-        fillColor: brightColor, // Tono claro y brillante del color del shape
+        strokeColor: isRings ? '#000000' : '#ffffff', // Borde blanco nítido en modo normal o negro fino en anillos
+        strokeWeight: 1.1,
+        fillColor: isRings ? '#ffffff' : brightColor, // Tono claro y brillante del color del shape
         fillOpacity: 1.0
       };
+      arrowSymbolCache.set(cacheKey, sym);
+      return sym;
     }
 
     function normalizePathForCable(coords, polygon = null) {
@@ -6369,8 +6386,8 @@
 
       boundaryAnimationTimer = setInterval(() => {
         if (boundaryCablePolylines.size === 0) return;
-        // Animación suave, calmada y mucho más lenta (0.12% por tick a 40ms)
-        boundaryAnimOffset = (boundaryAnimOffset + 0.12) % 100;
+        // Animación suave optimizada a 85ms (+0.25% por tick) para evitar repintados continuos del canvas
+        boundaryAnimOffset = (boundaryAnimOffset + 0.25) % 100;
 
         const offsetStr = boundaryAnimOffset.toFixed(2) + '%';
 
@@ -6386,7 +6403,7 @@
             ]);
           }
         });
-      }, 40);
+      }, 85);
     }
 
     function stopBoundaryCableAnimation() {
@@ -7951,7 +7968,7 @@
               { lat: sLat, lng: eLng }
             ];
 
-            // ── COMPROBACIÓN ULTRA-RÁPIDA POR RAY-CASTING (1ms vs 2.500ms con Turf.js) ──
+            // ── COMPROBACIÓN ULTRA-RÁPIDA POR RAY-CASTING ──
             const cLat = (sLat + nLat) / 2;
             const cLng = (wLng + eLng) / 2;
             let isInside = false;
@@ -7963,11 +7980,7 @@
               if (intersect) isInside = !isInside;
             }
 
-            // Si el centro no cayó adentro, verificar si alguno de los vértices toca la cobertura
-            if (!isInside) {
-              isInside = flatCoords.some(pt => pt.lat >= sLat && pt.lat <= nLat && pt.lng >= wLng && pt.lng <= eLng);
-            }
-
+            // MANDATO ESTRICTO: Limitar los recuadros HASTA la línea que termina el shape (nada afuera)
             if (!isInside) {
               continue;
             }
