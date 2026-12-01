@@ -6135,19 +6135,32 @@
 
     // ============================================================
     // CABLE PERIMETRAL ANIMADO CON DIRECCIÓN (SIEMPRE ACTIVO)
-    // Banda negra sólida con flechas lentas en el color exacto del shape
+    // Banda negra sólida con flechas luminosas de alto contraste
     // ============================================================
     var boundaryCablePolylines = new Map(); // whId -> google.maps.Polyline
     var boundaryAnimationTimer = null;
     var boundaryAnimOffset = 0;
 
+    function brightenColorForBlackLine(hex) {
+      if (!hex || hex === '#000000') return '#ff3366';
+      const c = String(hex).toLowerCase().trim();
+      if (c === '#ea044e' || c === '#990334' || c.includes('ea044e') || c.includes('990334')) return '#ff3366'; // Rojo PeYa luminoso y claro
+      if (c === '#0284c7' || c.includes('0284c7')) return '#38bdf8'; // Celeste eléctrico luminoso
+      if (c === '#10b981' || c.includes('10b981')) return '#34d399'; // Verde menta brillante
+      if (c === '#8b5cf6' || c.includes('8b5cf6')) return '#c084fc'; // Violeta luminoso
+      if (c === '#f59e0b' || c.includes('f59e0b')) return '#fbbf24'; // Ámbar dorado
+      if (c === '#06b6d4' || c.includes('06b6d4')) return '#22d3ee'; // Cian neón
+      return hex;
+    }
+
     function getBoundaryCableArrowSymbol(arrowColor = '#ea044e') {
+      const brightColor = brightenColorForBlackLine(arrowColor);
       return {
         path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-        scale: 1.25, // Escala compacta para quedar 100% contenida DENTRO del cable negro
-        strokeColor: 'transparent',
-        strokeWeight: 0,
-        fillColor: arrowColor || '#ea044e', // Toma el color exacto del shape
+        scale: 1.55, // Tamaño nítido y claro dentro del cable
+        strokeColor: '#ffffff', // Borde blanco nítido para máximo contraste contra el fondo negro
+        strokeWeight: 1.2,
+        fillColor: brightColor, // Tono claro y brillante del color del shape
         fillOpacity: 1.0
       };
     }
@@ -11322,18 +11335,27 @@
         if (intersectingStores.length === 0) {
           listContainer.innerHTML = '<span style="font-size:10px; color:var(--text-sheet-muted); font-style:italic;">Ningún almacén actual cubre esta zona (Oportunidad de Expansión).</span>';
         } else {
-          listContainer.innerHTML = intersectingStores.map(s => `
-            <div style="font-size:10px; font-weight:700; color:var(--text-sheet-body); display:flex; justify-content:space-between; align-items:center; padding:3px 6px; background:var(--bg-sheet-card); border-radius:4px; margin-bottom:2px; border:1px solid var(--border-sheet);">
-              <div style="display:flex; align-items:center; gap:5px; overflow:hidden;">
-                <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#ea044e; flex-shrink:0;"></span>
-                <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${s.warehouse_name}">${s.warehouse_name}</span>
+          listContainer.innerHTML = intersectingStores.map(s => {
+            const covPct = parseFloat(s.coveragePct) || 0;
+            const totOrds = Number(s.orders) || 0;
+            const coveredOrds = Math.round(totOrds * (covPct / 100));
+
+            return `
+              <div style="font-size:10px; font-weight:700; color:var(--text-sheet-body); display:flex; flex-direction:column; gap:3px; padding:5px 8px; background:var(--bg-sheet-card); border-radius:5px; margin-bottom:3px; border:1px solid var(--border-sheet);">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <div style="display:flex; align-items:center; gap:5px; overflow:hidden;">
+                    <span style="display:inline-block; width:6.5px; height:6.5px; border-radius:50%; background:#ea044e; flex-shrink:0;"></span>
+                    <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:800;" title="${s.warehouse_name}">${s.warehouse_name}</span>
+                  </div>
+                  <span style="font-size:9.5px; color:#0284c7; font-weight:800; font-family:'JetBrains Mono',monospace;">${covPct.toFixed(1)}% cubierto</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; font-size:9px; font-family:'JetBrains Mono',monospace; color:var(--text-sheet-muted); border-top:1px dashed var(--border-sheet); padding-top:2px; margin-top:2px;">
+                  <span>Órdenes cubiertas: <b style="color:var(--brand-red); font-size:10px;">${coveredOrds.toLocaleString('es-AR')} órd.</b></span>
+                  <span><b style="color:#10b981;">${covPct.toFixed(1)}%</b> de ${totOrds.toLocaleString('es-AR')} tot.</span>
+                </div>
               </div>
-              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                ${s.coveragePct ? `<span style="font-size:9px; color:#0284c7; font-weight:800; font-family:'JetBrains Mono',monospace;">${s.coveragePct}% cubierto</span>` : ''}
-                <span style="color:var(--brand-red); font-family:'JetBrains Mono',monospace;">${(s.orders || 0).toLocaleString('es-AR')} órd.</span>
-              </div>
-            </div>
-          `).join('');
+            `;
+          }).join('');
         }
       }
 
