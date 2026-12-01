@@ -394,6 +394,7 @@
     var currentRingDistanceFilter = 'ALL';
     var currentRingsStoreFilter = 'ALL';
     var currentRingsChartMetric = 'orders';
+    var WHS_WEATHER_BY_DATE = {};
 
     function getCurrentActiveMonth() {
       const sel = document.getElementById('filter-month');
@@ -3653,17 +3654,9 @@
     }
 
     function showHoverCardForWarehouse(w, latLng, isInsideCoverage = true, activePartnerObj = null, domEvent = null) {
+      if (!w) return;
       // Si los cuadrantes están visibles, no intervenir: los cuadrantes manejan su propio hover card
-      if (isGridVisible) {
-        return;
-      }
-
-      // REGLA ESTRICTA: Si el cursor no está dentro del polígono de cobertura (ej. zona gris de anillos), jamás activar
-      if (!isInsideCoverage || !isPointInsideWarehouseCoverage(w, latLng)) {
-        if (hoverInfoWindow) hoverInfoWindow.close();
-        if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
-        return;
-      }
+      if (isGridVisible) return;
 
       // Si los anillos concéntricos están activos, cambiar la ventana de hover a la ventana de anillo de inmediato
       if (isRingsVisible) {
@@ -3674,43 +3667,22 @@
       // Si la ventana permanente de detalle está abierta para este WHS, no pisarla con el hover del warehouse genérico
       if (currentDetailWarehouseId && String(w.warehouse_id).trim() === currentDetailWarehouseId) {
         if (hoverInfoWindow) hoverInfoWindow.close();
+        if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         return;
       }
       if (currentDetailInfoWindow && currentDetailInfoWindow.getMap()) {
         if (hoverInfoWindow) hoverInfoWindow.close();
+        if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         return;
       }
 
-      if (!hoverInfoWindow) {
-        hoverInfoWindow = new google.maps.InfoWindow({
-          disableAutoPan: true,
-          headerDisabled: true,
-          pixelOffset: new google.maps.Size(0, -32)
-        });
-        hoverInfoWindow.addListener('domready', () => {
-          const darkCard = document.querySelector('.dark-hover-card');
-          if (darkCard) {
-            const iwContainer = darkCard.closest('.gm-style-iw-c');
-            if (iwContainer) {
-              iwContainer.style.background = 'transparent';
-              iwContainer.style.backgroundColor = 'transparent';
-              iwContainer.style.boxShadow = 'none';
-              iwContainer.style.padding = '0';
-              iwContainer.style.border = 'none';
-              const closeBtn = iwContainer.querySelector('.gm-ui-hover-effect');
-              if (closeBtn) closeBtn.style.display = 'none';
-              const arrow = iwContainer.parentElement && iwContainer.parentElement.querySelector('.gm-style-iw-tc');
-              if (arrow) arrow.style.display = 'none';
-            }
-          }
-        });
-      } else {
-        hoverInfoWindow.setOptions({ pixelOffset: new google.maps.Size(0, -32) });
-      }
+      const content = buildHoverCardHtml(w, latLng, true, activePartnerObj);
+      const clientX = (domEvent && domEvent.clientX) ? domEvent.clientX : lastMouseClientX;
+      const clientY = (domEvent && domEvent.clientY) ? domEvent.clientY : lastMouseClientY;
 
-      hoverInfoWindow.setContent(buildHoverCardHtml(w, latLng, true, activePartnerObj));
-      hoverInfoWindow.setPosition(latLng);
-      hoverInfoWindow.open(map);
+      if (typeof showFloatingHoverCard === 'function') {
+        showFloatingHoverCard(content, clientX, clientY);
+      }
     }
 
     function bindPolygonEvents(polygon, w, activePartnerObj = null) {
@@ -3730,12 +3702,12 @@
             fillOpacity: 0.32
           });
         }
-        showHoverCardForWarehouse(w, e.latLng, true, activePartnerObj);
+        showHoverCardForWarehouse(w, e.latLng, true, activePartnerObj, e.domEvent);
       });
 
       polygon.addListener('mousemove', (e) => {
         if (isGridVisible) return;
-        showHoverCardForWarehouse(w, e.latLng, true, activePartnerObj);
+        showHoverCardForWarehouse(w, e.latLng, true, activePartnerObj, e.domEvent);
       });
 
       polygon.addListener('mouseout', () => {
@@ -3745,12 +3717,26 @@
           strokeColor: baseStroke,
           fillOpacity: isRingsVisible ? 0.03 : baseOpacity
         });
+        if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         if (hoverInfoWindow) hoverInfoWindow.close();
       });
 
       polygon.addListener('click', (e) => {
+        if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         if (hoverInfoWindow) hoverInfoWindow.close();
+
+        // 1. Mostrar la ventana de información en el mapa
         showWarehouseDetailInfoWindow(w, e.latLng);
+
+        // 2. Abrir la ventana inferior de métricas (bottom sheet)
+        toggleBottomSheet(true);
+
+        // 3. Seleccionar la tienda si no estaba seleccionada
+        const strId = String(w.warehouse_id).trim();
+        if (!selectedWarehouseIds.has(strId)) {
+          selectedWarehouseIds.add(strId);
+          renderWarehouseCards();
+        }
       });
     }
 
@@ -3895,7 +3881,7 @@
     // ============================================================
     // GESTIÓN DE CLIMA Y LLUVIAS (OPEN-METEO API CON CACHÉ)
     // ============================================================
-    let WHS_WEATHER_BY_DATE = {};
+    WHS_WEATHER_BY_DATE = WHS_WEATHER_BY_DATE || {};
     let FILTER_ONLY_RAIN = false;
     let DEFERRED_WEATHER_IN_FLIGHT = false;
 
@@ -6304,13 +6290,21 @@
       }
       if (!actualArrowColor || actualArrowColor === '#000000') actualArrowColor = '#ea044e';
 
+      // MANDATO DEL USUARIO: cuando los anillos están ACTIVOS, cambiar el borde negro por el color del shape para diferenciarlos
+      const cableStrokeColor = isRingsVisible ? actualArrowColor : '#000000';
       const arrowSymbol = getBoundaryCableArrowSymbol(actualArrowColor);
+      if (isRingsVisible) {
+        // En modo anillos con borde del color del shape, flechas blancas nítidas con contorno fino para máximo contraste
+        arrowSymbol.fillColor = '#ffffff';
+        arrowSymbol.strokeColor = '#000000';
+        arrowSymbol.strokeWeight = 1.0;
+      }
 
       const cablePoly = new google.maps.Polyline({
         path: closedPath,
-        strokeColor: '#000000', // La banda perimetral SIEMPRE es negra
+        strokeColor: cableStrokeColor, // Negro en modo normal, color del shape cuando los anillos están activos
         strokeOpacity: 0.95,
-        strokeWeight: 3.8, // Grosor envolvente para contener la flecha (scale 1.25) adentro
+        strokeWeight: 4.2, // Grosor envolvente para contener la flecha
         map: map,
         zIndex: 200, // Máxima prioridad por encima de polígonos (25-90) y grillas (80)
         clickable: false,
@@ -6836,8 +6830,8 @@
                 map: map,
                 paths: sectorCoords,
                 strokeColor: ringColor, // Del color exacto de cada anillo
-                strokeOpacity: 0.92,
-                strokeWeight: 1.8,      // Línea divisoria perimetral y radial del anillo
+                strokeOpacity: 0.90,
+                strokeWeight: 1.3,      // Línea sutil de subdivisión de la mitad (1.3px)
                 fillColor: sectorFillColor,
                 fillOpacity: sectorFillOpacity,
                 zIndex: isPeakSector ? (ringZIndex + 2) : ringZIndex,
@@ -6853,7 +6847,7 @@
               sectorPoly.addListener('mouseover', function(e) {
                 this.setOptions({
                   fillOpacity: 0.42,
-                  strokeWeight: 3.0,
+                  strokeWeight: 2.8,
                   strokeColor: ringColor
                 });
                 showHoverCardForRing(w, ringLabel, ringColor, e.latLng, sector);
@@ -6864,12 +6858,15 @@
               sectorPoly.addListener('mouseout', function() {
                 this.setOptions({
                   fillOpacity: sectorFillOpacity,
-                  strokeWeight: 1.8,
+                  strokeWeight: 1.3,
                   strokeColor: ringColor
                 });
                 if (hoverInfoWindow) hoverInfoWindow.close();
               });
-              sectorPoly.addListener('click', (e) => showWarehouseDetailInfoWindow(w, e.latLng));
+              sectorPoly.addListener('click', (e) => {
+                showWarehouseDetailInfoWindow(w, e.latLng);
+                toggleBottomSheet(true);
+              });
 
               ringCircles.push(sectorPoly);
             }
@@ -6877,7 +6874,54 @@
         });
       });
 
-      // 3. Ejes Cardinales: las líneas divisorias de cada cuadrante quedan perfectamente integradas en el color de cada anillo
+      // 3. Ejes Cardinales Maestros: 4 líneas en 45°, 135°, 225°, 315° que separan los 4 cuadrantes principales (Norte, Este, Sur, Oeste)
+      // Son más gruesas (2.8px) que las líneas de subdivisión que parten cada cuadrante a la mitad (1.3px)
+      const maxRadiusKm = RING_RADII_METERS[RING_RADII_METERS.length - 1] / 1000;
+      const CARDINAL_AXIS_DEGREES = [45, 135, 225, 315];
+
+      CARDINAL_AXIS_DEGREES.forEach(deg => {
+        try {
+          const outerPt = getGeodesicDestination(pos.lng, pos.lat, maxRadiusKm, deg);
+          let endLat = outerPt.lat;
+          let endLng = outerPt.lng;
+
+          if (coverageFeature && typeof turf !== 'undefined' && typeof turf.lineString === 'function') {
+            const line = turf.lineString([[pos.lng, pos.lat], [outerPt.lng, outerPt.lat]]);
+            let hits = null;
+            try {
+              hits = turf.lineIntersect(line, coverageFeature);
+            } catch(eHit) {}
+
+            if (hits && hits.features && hits.features.length > 0) {
+              let closestDist = Infinity;
+              hits.features.forEach(f => {
+                const c = f.geometry.coordinates;
+                const d = getDistanceKm(pos.lat, pos.lng, c[1], c[0]);
+                if (d < closestDist && d > 0.05) {
+                  closestDist = d;
+                  endLat = c[1];
+                  endLng = c[0];
+                }
+              });
+            }
+          }
+
+          const axisLine = new google.maps.Polyline({
+            map: map,
+            path: [
+              { lat: pos.lat, lng: pos.lng },
+              { lat: endLat, lng: endLng }
+            ],
+            strokeColor: '#ffffff',
+            strokeOpacity: 0.95,
+            strokeWeight: 2.8, // Notablemente más gruesa que las subdivisiones de la mitad (1.3px)
+            zIndex: 96,
+            clickable: false
+          });
+          ringCircles.push(axisLine);
+        } catch(eAxis) {}
+      });
+
       if (typeof applyRingsFilterAndSyncMap === 'function') {
         applyRingsFilterAndSyncMap();
       }
