@@ -7497,26 +7497,44 @@
       const card = document.getElementById('map-floating-hover-card');
       if (!card || card.style.display === 'none') return;
 
+      // Compensar la escala de zoom activa de la interfaz (body zoom: 0.82 / 0.90 / 1.0)
+      let zoomFactor = 1.0;
+      try {
+        const bZoom = parseFloat(document.body.style.zoom);
+        if (bZoom && bZoom > 0.1 && bZoom < 3.0) {
+          zoomFactor = bZoom;
+        }
+      } catch(e) {}
+
+      // Convertir las coordenadas reales del viewport de pantalla al espacio relativo del body escalado
+      const scaledX = clientX / zoomFactor;
+      const scaledY = clientY / zoomFactor;
+      const screenW = window.innerWidth / zoomFactor;
+      const screenH = window.innerHeight / zoomFactor;
+
       const cardW = card.offsetWidth || 385;
       const cardH = card.offsetHeight || 180;
-      const pad = 12;
+      const pad = 10;
 
       // 1. Horizontal: Centrado en el cursor con clamp estricto para que NUNCA se corte
-      let left = clientX - (cardW / 2);
+      let left = scaledX - (cardW / 2);
       if (left < pad) left = pad;
-      if (left + cardW > window.innerWidth - pad) {
-        left = window.innerWidth - cardW - pad;
+      if (left + cardW > screenW - pad) {
+        left = screenW - cardW - pad;
       }
 
-      // 2. Vertical: CASI PEGADO AL MOUSE, UN POCO MÁS ARRIBA (a 8px del puntero)
-      let top = clientY - cardH - 8;
-      // Si se cortaría por el borde superior de la pantalla, voltear hacia abajo (a 16px del cursor)
+      // 2. Vertical: BIEN PEGADO AL MOUSE (a solo 6px arriba del puntero)
+      let top = scaledY - cardH - (6 / zoomFactor);
+      // Si se cortaría por el borde superior de la pantalla, voltear hacia abajo (a 14px del cursor)
       if (top < pad) {
-        top = clientY + 16;
+        top = scaledY + (14 / zoomFactor);
+      }
+      if (top + cardH > screenH - pad) {
+        top = screenH - cardH - pad;
       }
 
-      card.style.left = `${left}px`;
-      card.style.top = `${top}px`;
+      card.style.left = `${left.toFixed(1)}px`;
+      card.style.top = `${top.toFixed(1)}px`;
     }
 
     function hideFloatingHoverCard() {
