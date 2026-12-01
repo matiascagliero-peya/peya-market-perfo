@@ -6806,18 +6806,17 @@
               const userRatio = (maxUsers > minUsers) ? ((u - minUsers) / (maxUsers - minUsers)) : 0.5;
               const isPeakSector = (u === maxUsers && maxUsers > 0);
 
-              // CONTRASTE CROMÁTICO POTENTE (Visible a simple vista desde antes):
-              // A mayor densidad de usuarios, color significativamente más oscuro y sólido:
-              const darkenPercent = 0.08 + (userRatio * 0.44); // De 8% a 52% más oscuro
-              const sectorFillColor = darkenHexColor(ringColor, darkenPercent);
-              const sectorFillOpacity = 0.20 + (userRatio * 0.58); // De 0.20 (translúcido) a 0.78 (sólido y profundo)
+              // 1. Color UNIFICADO por anillo (elegante y homogéneo, sin parches de distintos tonos)
+              const sectorFillColor = ringColor;
+              const sectorFillOpacity = 0.16; // Relleno suave y translúcido unificado
 
+              // 2. Línea divisoria DEL COLOR DE CADA ANILLO (nítida y bien definida)
               const sectorPoly = new google.maps.Polygon({
                 map: map,
                 paths: sectorCoords,
-                strokeColor: '#ffffff',
-                strokeOpacity: 0.50,
-                strokeWeight: 1.0, // Línea sutil para las subdivisiones internas
+                strokeColor: ringColor, // Del color exacto de cada anillo
+                strokeOpacity: 0.92,
+                strokeWeight: 1.8,      // Línea divisoria perimetral y radial del anillo
                 fillColor: sectorFillColor,
                 fillOpacity: sectorFillOpacity,
                 zIndex: isPeakSector ? (ringZIndex + 2) : ringZIndex,
@@ -6825,86 +6824,39 @@
               });
 
               sectorPoly._ringLabel = ringLabel;
-                sectorPoly._sectorKey = sector.key;
-                sectorPoly._sectorName = sector.name;
-                sectorPoly._whId = whId;
-                sectorPoly._isPeakSector = isPeakSector;
+              sectorPoly._sectorKey = sector.key;
+              sectorPoly._sectorName = sector.name;
+              sectorPoly._whId = whId;
+              sectorPoly._isPeakSector = isPeakSector;
 
-                sectorPoly.addListener('mouseover', function(e) {
-                  this.setOptions({
-                    fillOpacity: 0.85,
-                    strokeWeight: 3.2,
-                    strokeColor: '#ffffff'
-                  });
-                  showHoverCardForRing(w, ringLabel, ringColor, e.latLng, sector);
+              sectorPoly.addListener('mouseover', function(e) {
+                this.setOptions({
+                  fillOpacity: 0.42,
+                  strokeWeight: 3.0,
+                  strokeColor: ringColor
                 });
-                sectorPoly.addListener('mousemove', function(e) {
-                  showHoverCardForRing(w, ringLabel, ringColor, e.latLng, sector);
+                showHoverCardForRing(w, ringLabel, ringColor, e.latLng, sector);
+              });
+              sectorPoly.addListener('mousemove', function(e) {
+                showHoverCardForRing(w, ringLabel, ringColor, e.latLng, sector);
+              });
+              sectorPoly.addListener('mouseout', function() {
+                this.setOptions({
+                  fillOpacity: sectorFillOpacity,
+                  strokeWeight: 1.8,
+                  strokeColor: ringColor
                 });
-                sectorPoly.addListener('mouseout', function() {
-                  this.setOptions({
-                    fillOpacity: sectorFillOpacity,
-                    strokeWeight: 1.0,
-                    strokeColor: '#ffffff'
-                  });
-                  if (hoverInfoWindow) hoverInfoWindow.close();
-                });
-                sectorPoly.addListener('click', (e) => showWarehouseDetailInfoWindow(w, e.latLng));
+                if (hoverInfoWindow) hoverInfoWindow.close();
+              });
+              sectorPoly.addListener('click', (e) => showWarehouseDetailInfoWindow(w, e.latLng));
 
-                ringCircles.push(sectorPoly);
-              }
+              ringCircles.push(sectorPoly);
+            }
           } catch(eSec) {}
         });
       });
 
-      // 3. Ejes Cardinales Maestros: 4 líneas blancas sólidas que delimitan claramente los 4 cuadrantes SIN salir del shape
-      const maxRadiusKm = RING_RADII_METERS[RING_RADII_METERS.length - 1] / 1000;
-      const CARDINAL_AXIS_DEGREES = [45, 135, 225, 315]; // Fronteras entre Norte, Este, Sur y Oeste
-
-      CARDINAL_AXIS_DEGREES.forEach(deg => {
-        try {
-          const outerPt = getGeodesicDestination(pos.lng, pos.lat, maxRadiusKm, deg);
-          let endLat = outerPt.lat;
-          let endLng = outerPt.lng;
-
-          // Recortar la línea para que termine exactamente donde finaliza el shape de cobertura
-          if (coverageFeature && typeof turf !== 'undefined' && typeof turf.lineString === 'function') {
-            const line = turf.lineString([[pos.lng, pos.lat], [outerPt.lng, outerPt.lat]]);
-            let hits = null;
-            try {
-              hits = turf.lineIntersect(line, coverageFeature);
-            } catch(eHit) {}
-
-            if (hits && hits.features && hits.features.length > 0) {
-              let closestDist = Infinity;
-              hits.features.forEach(f => {
-                const c = f.geometry.coordinates;
-                const d = getDistanceKm(pos.lat, pos.lng, c[1], c[0]);
-                if (d < closestDist && d > 0.05) {
-                  closestDist = d;
-                  endLat = c[1];
-                  endLng = c[0];
-                }
-              });
-            }
-          }
-
-          const axisLine = new google.maps.Polyline({
-            map: map,
-            path: [
-              { lat: pos.lat, lng: pos.lng },
-              { lat: endLat, lng: endLng }
-            ],
-            strokeColor: '#ffffff',
-            strokeOpacity: 0.95,
-            strokeWeight: 2.8,
-            zIndex: 95,
-            clickable: false
-          });
-          ringCircles.push(axisLine);
-        } catch(eAxis) {}
-      });
-
+      // 3. Ejes Cardinales: las líneas divisorias de cada cuadrante quedan perfectamente integradas en el color de cada anillo
       if (typeof applyRingsFilterAndSyncMap === 'function') {
         applyRingsFilterAndSyncMap();
       }
