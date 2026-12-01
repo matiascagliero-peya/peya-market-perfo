@@ -2513,7 +2513,7 @@
         : 'Mes seleccionado';
 
       return `
-        <div style="display:flex; align-items:center; gap:5px; margin-top:5px; flex-wrap:wrap; position:relative;">
+        <div style="display:flex; align-items:center; gap:4px; margin-top:2px; flex-wrap:wrap; position:relative;">
           ${types.map(t => {
             const isVerticalActive = isStoreActive;
             const style = isVerticalActive
@@ -2533,7 +2533,7 @@
               </span>
             `;
           }).join('')}
-          <span style="font-size:10px; color:${isStoreActive ? 'var(--text-muted)' : '#64748b'}; font-weight:600; margin-left:3px;">
+          <span style="font-size:9.5px; color:${isStoreActive ? 'var(--text-sheet-muted)' : '#64748b'}; font-weight:700; margin-left:3px; white-space:nowrap;">
             ${isStoreActive ? `${types.length} vertical${types.length === 1 ? '' : 'es'}` : 'Sin operaciones'}
           </span>
         </div>
@@ -4458,29 +4458,23 @@
         }
 
         const rect = btn.getBoundingClientRect();
+        const zoomFactor = parseFloat(document.body.style.zoom) || 1.0;
+        const zF = zoomFactor > 0 ? zoomFactor : 1.0;
+
+        const scaledLeft = rect.left / zF;
+        const scaledWidth = Math.max(220, rect.width / zF);
+        const scaledBottom = (window.innerHeight - rect.top + 6) / zF;
+        const spaceAbove = (rect.top - 16) / zF;
+
         menu.style.position = 'fixed';
-        menu.style.left = `${rect.left}px`;
-        menu.style.width = `${Math.max(220, rect.width)}px`;
-        menu.style.zIndex = '999999';
-
-        const spaceBelow = window.innerHeight - rect.bottom - 12;
-        const spaceAbove = rect.top - 12;
-        const maxMenuHeight = 240;
-
-        if (spaceAbove >= 130 || spaceAbove >= spaceBelow) {
-          // Desplegar hacia ARRIBA (hacia el mapa, donde siempre hay espacio amplio y limpio)
-          menu.style.bottom = `${window.innerHeight - rect.top + 4}px`;
-          menu.style.top = 'auto';
-          menu.style.maxHeight = `${Math.min(maxMenuHeight, spaceAbove)}px`;
-          menu.style.boxShadow = '0 -14px 35px rgba(0, 0, 0, 0.40)';
-        } else {
-          // Desplegar hacia ABAJO
-          menu.style.top = `${rect.bottom + 4}px`;
-          menu.style.bottom = 'auto';
-          menu.style.maxHeight = `${Math.min(maxMenuHeight, spaceBelow)}px`;
-          menu.style.boxShadow = '0 14px 35px rgba(0, 0, 0, 0.40)';
-        }
-
+        menu.style.left = `${scaledLeft.toFixed(1)}px`;
+        menu.style.width = `${scaledWidth.toFixed(1)}px`;
+        menu.style.zIndex = '99999999';
+        menu.style.bottom = `${scaledBottom.toFixed(1)}px`;
+        menu.style.top = 'auto';
+        menu.style.maxHeight = `${Math.min(320, Math.max(160, spaceAbove))}px`;
+        menu.style.overflowY = 'auto';
+        menu.style.boxShadow = '0 -16px 38px rgba(0, 0, 0, 0.45)';
         menu.classList.add('open');
       } else {
         menu.classList.remove('open');
@@ -4510,29 +4504,23 @@
         }
 
         const rect = btn.getBoundingClientRect();
+        const zoomFactor = parseFloat(document.body.style.zoom) || 1.0;
+        const zF = zoomFactor > 0 ? zoomFactor : 1.0;
+
+        const scaledLeft = rect.left / zF;
+        const scaledWidth = Math.max(250, rect.width / zF);
+        const scaledBottom = (window.innerHeight - rect.top + 6) / zF;
+        const spaceAbove = (rect.top - 16) / zF;
+
         menu.style.position = 'fixed';
-        menu.style.left = `${rect.left}px`;
-        menu.style.width = `${Math.max(250, rect.width)}px`;
-        menu.style.zIndex = '999999';
-
-        const spaceBelow = window.innerHeight - rect.bottom - 12;
-        const spaceAbove = rect.top - 12;
-        const maxMenuHeight = 250;
-
-        if (spaceAbove >= 130 || spaceAbove >= spaceBelow) {
-          // Desplegar hacia ARRIBA (hacia el mapa libre)
-          menu.style.bottom = `${window.innerHeight - rect.top + 4}px`;
-          menu.style.top = 'auto';
-          menu.style.maxHeight = `${Math.min(maxMenuHeight, spaceAbove)}px`;
-          menu.style.boxShadow = '0 -14px 35px rgba(0, 0, 0, 0.40)';
-        } else {
-          // Desplegar hacia ABAJO
-          menu.style.top = `${rect.bottom + 4}px`;
-          menu.style.bottom = 'auto';
-          menu.style.maxHeight = `${Math.min(maxMenuHeight, spaceBelow)}px`;
-          menu.style.boxShadow = '0 14px 35px rgba(0, 0, 0, 0.40)';
-        }
-
+        menu.style.left = `${scaledLeft.toFixed(1)}px`;
+        menu.style.width = `${scaledWidth.toFixed(1)}px`;
+        menu.style.zIndex = '99999999';
+        menu.style.bottom = `${scaledBottom.toFixed(1)}px`;
+        menu.style.top = 'auto';
+        menu.style.maxHeight = `${Math.min(320, Math.max(160, spaceAbove))}px`;
+        menu.style.overflowY = 'auto';
+        menu.style.boxShadow = '0 -16px 38px rgba(0, 0, 0, 0.45)';
         menu.classList.add('open');
       } else {
         menu.classList.remove('open');
@@ -5057,7 +5045,7 @@
           </div>
 
           <!-- Fila Inferior: Circulitos con Iconos de Verticales Habilitadas (Sin badge de lluvia en ventana inferior) -->
-          <div style="display:flex; align-items:center; justify-content:flex-end; gap:6px; margin-top:5px; padding-top:4px; border-top:1px solid var(--border-sheet);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; margin-top:3px; padding-top:3px; border-top:1px solid var(--border-sheet);">
             ${renderPartnerTypeCircles(w)}
           </div>
         `;
