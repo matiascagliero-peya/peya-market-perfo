@@ -585,6 +585,39 @@
     }
 
     // ============================================================
+    // ESCALA DE INTERFAZ & ZOOM DINÁMICO (80% POR DEFECTO)
+    // ============================================================
+    function initUiZoomScale() {
+      const saved = localStorage.getItem('allmap_ui_zoom') || '0.82';
+      applyUiZoomScale(saved, false);
+    }
+
+    function applyUiZoomScale(scale, notify = true) {
+      const val = parseFloat(scale) || 0.82;
+      document.body.style.zoom = val;
+      localStorage.setItem('allmap_ui_zoom', String(val));
+      const lbl = document.getElementById('lbl-ui-scale');
+      if (lbl) {
+        lbl.textContent = Math.round(val * 100) + '%';
+      }
+      if (notify) {
+        showToast(`Escala de interfaz adaptada al ${Math.round(val * 100)}%`, 'info');
+      }
+      if (map && typeof google !== 'undefined' && google.maps && google.maps.event) {
+        google.maps.event.trigger(map, 'resize');
+      }
+    }
+
+    function cycleUiZoomScale() {
+      const current = parseFloat(localStorage.getItem('allmap_ui_zoom') || '0.82');
+      let next = 0.82;
+      if (current <= 0.85) next = 0.90;
+      else if (current <= 0.95) next = 1.0;
+      else next = 0.82;
+      applyUiZoomScale(next, true);
+    }
+
+    // ============================================================
     // INICIALIZACIÓN ROBUSTA (COMPATIBLE CON IFRAME DE APPS SCRIPT)
     // ============================================================
     let isAppBootstrapped = false;
@@ -593,6 +626,11 @@
       if (isAppBootstrapped) return;
       isAppBootstrapped = true;
       window.logLiveDebug('Arranque bootstrapStoreExplorer iniciado');
+
+      // Inicializar y aplicar escala adaptativa al 80% por defecto
+      try {
+        initUiZoomScale();
+      } catch(eZoom) {}
 
       // 0. Restaurar caché persistente y purgar automáticamente datos de más de 30 días (conservando shapes)
       try {

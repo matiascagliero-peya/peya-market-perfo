@@ -528,6 +528,12 @@
   </div>
 
   <div class="header-actions">
+    <!-- Selector Rápido de Escala de Interfaz / Zoom (80% por defecto) -->
+    <button type="button" id="btn-ui-scale" class="theme-toggle-btn" onclick="cycleUiZoomScale()" title="Escala de Interfaz (Zoom). Clic para alternar entre 80%, 90% y 100%" style="font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700;">
+      <span>🔍</span>
+      <span id="lbl-ui-scale">80%</span>
+    </button>
+
     <!-- Botón de Alternancia Modo Día / Noche -->
     <button id="theme-toggle-btn" class="theme-toggle-btn" onclick="toggleTheme()" title="Alternar Modo Día / Noche">
       <span id="theme-icon-sun" style="display:inline-flex; align-items:center;">
