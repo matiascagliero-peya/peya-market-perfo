@@ -1239,7 +1239,7 @@
   </div>
 
   <!-- ── OVERLAY DE PROCESAMIENTO EN VIVO DE BIGQUERY (CUADRANTES) ── -->
-  <div id="bq-query-progress-overlay" style="display:none; position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(15,23,42,0.70); backdrop-filter:blur(4px); z-index:999999; align-items:center; justify-content:center;">
+  <div id="bq-query-progress-overlay" class="bq-modal-backdrop" style="display:none; z-index:99999999;">
     <div style="background:var(--bg-sheet-card, #ffffff); border:1px solid var(--border-sheet, #e2e8f0); border-radius:12px; padding:26px 32px; box-shadow:0 20px 45px rgba(0,0,0,0.38); max-width:420px; width:90%; text-align:center; font-family:'Outfit',sans-serif;">
       <div style="width:46px; height:46px; border:3.5px solid rgba(234,4,78,0.18); border-top-color:#ea044e; border-radius:50%; animation:spin 0.85s linear infinite; margin:0 auto 16px auto;"></div>
       <div style="font-size:15px; font-weight:800; color:var(--text-sheet-title, #0f172a); margin-bottom:6px;">Consultando BigQuery en Vivo...</div>

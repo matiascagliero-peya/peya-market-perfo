@@ -7642,7 +7642,7 @@
 
       // 1. Visibilidad de los números de usuarios:
       // Si el checkbox de ocultar números está marcado, no mostrar números
-      const showNumbers = isGridNumbersHidden ? false : (isMicroCuadra ? (z >= 15) : (z >= 14));
+      const showNumbers = isGridNumbersHidden ? false : (isMicroCuadra ? (z >= 13) : (z >= 11));
 
       gridNumberMarkers.forEach(m => {
         if (m) {
@@ -7889,6 +7889,7 @@
         }
 
         const cacheKey = `${normId}__${currentMonth}__${gridDivisionCount}`;
+        const storeCacheKey = cacheKey;
         let usersMap = gridUsersDataCache.get(cacheKey) || null;
 
         // Si todavía no hay datos de BigQuery calculados, generar línea base con datos reales/estimados
@@ -8054,7 +8055,7 @@
             });
 
             // Número de Platform Users: mostrar en todas las celdas con usuarios
-            if (platformUsers >= 10) {
+            if (platformUsers >= 1) {
               const formatCompactUserNumber = (num) => {
                 const n = Number(num) || 0;
                 if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
@@ -8067,7 +8068,8 @@
                 map: map,
                 icon: userBadgeIcon,
                 clickable: false, // Deja pasar el mouse hacia el polígono para que el hover funcione siempre
-                zIndex: 85
+                zIndex: 85,
+                visible: !isGridNumbersHidden
               });
               gridPolygons.push(centerNumberMarker);
               gridNumberMarkers.push(centerNumberMarker);
