@@ -7430,19 +7430,15 @@
 
     function createGridNumberBadgeIcon(text, strokeCol = '#06b6d4') {
       const str = String(text);
-      const width = Math.max(26, str.length * 8 + 6);
-      const height = 15;
+      const width = Math.max(22, str.length * 7 + 4);
+      const height = 14;
       const svg = `
         <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-          <text x="${width / 2}" y="11.5" 
+          <text x="${width / 2}" y="10.8" 
                 fill="#ffffff" 
-                stroke="#000000" 
-                stroke-width="2.6" 
-                stroke-linejoin="round"
-                paint-order="stroke fill"
                 font-family="'JetBrains Mono', monospace, sans-serif" 
                 font-size="9.5" 
-                font-weight="900" 
+                font-weight="800" 
                 text-anchor="middle">${str}</text>
         </svg>
       `;
