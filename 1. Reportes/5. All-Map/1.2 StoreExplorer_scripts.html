@@ -7642,8 +7642,9 @@
       const isMicroCuadra = (gridDivisionCount === 'manzanas' || parseInt(gridDivisionCount, 10) >= 32);
 
       // 1. Visibilidad de los números de usuarios:
-      // Si el checkbox de ocultar números está marcado, no mostrar números
-      const showNumbers = isGridNumbersHidden ? false : (isMicroCuadra ? (z >= 13) : (z >= 11));
+      // Si el checkbox de ocultar números está marcado, no mostrar números.
+      // Visibles desde zoom 10 en adelante para que se vean en ciudades completas.
+      const showNumbers = isGridNumbersHidden ? false : (z >= 10);
 
       gridNumberMarkers.forEach(m => {
         if (m) {
@@ -7700,11 +7701,12 @@
 
     function createGridNumberBadgeIcon(text, strokeCol = '#06b6d4') {
       const str = String(text);
-      const width = Math.max(22, str.length * 7 + 4);
-      const height = 14;
+      const width = Math.max(22, str.length * 7 + 6);
+      const height = 15;
       const svg = `
         <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-          <text x="${width / 2}" y="10.8" 
+          <rect width="${width}" height="${height}" rx="3.5" fill="rgba(15, 23, 42, 0.78)" stroke="rgba(255, 255, 255, 0.35)" stroke-width="0.8"/>
+          <text x="${width / 2}" y="11" 
                 fill="#ffffff" 
                 font-family="'JetBrains Mono', monospace, sans-serif" 
                 font-size="9.5" 
@@ -7964,7 +7966,9 @@
             const eLng = Math.min(maxLng, minLng + (c + 1) * stepLng);
 
             // Centro del cuadrante en scope global de la celda
-            const centerPt = new google.maps.LatLng((sLat + nLat) / 2, (wLng + eLng) / 2);
+            var cLat = (sLat + nLat) / 2;
+            var cLng = (wLng + eLng) / 2;
+            var centerPt = new google.maps.LatLng(cLat, cLng);
 
             const cellPath = [
               { lat: sLat, lng: wLng },
@@ -7974,8 +7978,6 @@
             ];
 
             // ── COMPROBACIÓN ULTRA-RÁPIDA POR RAY-CASTING ──
-            const cLat = (sLat + nLat) / 2;
-            const cLng = (wLng + eLng) / 2;
             let isInside = false;
 
             for (let i = 0, j = flatCoords.length - 1; i < flatCoords.length; j = i++) {
