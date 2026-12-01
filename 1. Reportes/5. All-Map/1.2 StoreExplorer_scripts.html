@@ -9732,6 +9732,9 @@
                 // Dibujar líneas perimetrales visuales del área calculada por BigQuery
                 drawCalculatedHeatmapArea(payload.min_lat, payload.max_lat, payload.min_lng, payload.max_lng, realPoints.length, totalUsers);
 
+                // Mostrar la ventana fija con las ubicaciones y métricas del área censada por BigQuery
+                renderHeatmapCalculatedSummaryCard(payload, realPoints, totalUsers, mb, slots);
+
                 showToast(`✓ BigQuery completado y guardado en almacenamiento local: ${realPoints.length.toLocaleString('es-AR')} domicilios reales cargados (${mb} MB procesados • ${slots} Slots)`, 'success');
               } else {
                 showToast(res && res.error ? `Aviso BigQuery: ${res.error}` : 'No se encontraron coordenadas en esta vista', 'warning');
@@ -9811,6 +9814,73 @@
       window.HEATMAP_CALCULATED_OVERLAYS.push(rectPoly, fillPoly);
     }
 
+    function closeHeatmapCalculatedSummaryCard() {
+      const card = document.getElementById('heatmap-calculated-summary-card');
+      if (card) card.style.display = 'none';
+    }
+
+    function renderHeatmapCalculatedSummaryCard(payload, realPoints, totalUsers, mb, slots) {
+      const card = document.getElementById('heatmap-calculated-summary-card');
+      if (!card) return;
+
+      const minLat = Number(payload.min_lat);
+      const maxLat = Number(payload.max_lat);
+      const minLng = Number(payload.min_lng);
+      const maxLng = Number(payload.max_lng);
+
+      const latDistKm = Math.abs(maxLat - minLat) * 111.139;
+      const lngDistKm = Math.abs(maxLng - minLng) * (111.320 * Math.cos(((minLat + maxLat) / 2) * Math.PI / 180));
+      const areaKm2 = (latDistKm * lngDistKm).toFixed(1);
+
+      const ptsEl = document.getElementById('hm-card-points');
+      const usersEl = document.getElementById('hm-card-users');
+      const mbEl = document.getElementById('hm-card-mb');
+      const boundsEl = document.getElementById('hm-card-bounds-label');
+      const timeEl = document.getElementById('hm-card-time-label');
+
+      if (ptsEl) ptsEl.textContent = (realPoints && realPoints.length ? realPoints.length : 0).toLocaleString('es-AR');
+      if (usersEl) usersEl.textContent = (totalUsers || 0).toLocaleString('es-AR');
+      if (mbEl) mbEl.textContent = `${mb} MB (${slots} Slots)`;
+      if (boundsEl) boundsEl.textContent = `Área: ~${areaKm2} km² (${latDistKm.toFixed(1)} × ${lngDistKm.toFixed(1)} km)`;
+      if (timeEl) timeEl.textContent = `Censo: ${new Date().toTimeString().split(' ')[0]}`;
+
+      // Buscar almacenes que caen dentro del área censada (o tienen su cobertura allí)
+      const coveredStores = allWarehouses.filter(w => {
+        const pos = getWarehousePosition(w);
+        if (!pos) return false;
+        return pos.lat >= minLat - 0.015 && pos.lat <= maxLat + 0.015 && pos.lng >= minLng - 0.015 && pos.lng <= maxLng + 0.015;
+      });
+
+      const countEl = document.getElementById('hm-card-stores-count');
+      if (countEl) countEl.textContent = `${coveredStores.length} tienda(s)`;
+
+      const listEl = document.getElementById('hm-card-stores-list');
+      if (listEl) {
+        if (coveredStores.length === 0) {
+          listEl.innerHTML = '<div style="font-size:10px; color:var(--text-sheet-muted); font-style:italic; padding:4px;">Área censada sin darkstores centrales (periferia / zona de expansión).</div>';
+        } else {
+          listEl.innerHTML = coveredStores.map(w => {
+            const ords = Number(w.orders || 0);
+            const peyaU = Number(w.peya_users || 0);
+            return `
+              <div style="font-size:10px; font-weight:700; color:var(--text-sheet-body); display:flex; justify-content:space-between; align-items:center; padding:5px 8px; background:var(--bg-sheet-bar); border-radius:5px; border:1px solid var(--border-sheet);">
+                <div style="display:flex; align-items:center; gap:5px; overflow:hidden;">
+                  <span style="display:inline-block; width:6.5px; height:6.5px; border-radius:50%; background:#06b6d4; flex-shrink:0;"></span>
+                  <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:800;" title="${w.warehouse_name}">${w.warehouse_name}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; font-family:'JetBrains Mono',monospace; font-size:9.5px;">
+                  <span style="color:#06b6d4;">${peyaU.toLocaleString('es-AR')} MAUs</span>
+                  <span style="color:var(--brand-red); font-weight:800;">${ords.toLocaleString('es-AR')} órd.</span>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      }
+
+      card.style.display = 'block';
+    }
+
     function changeHeatmapLayer(layerType) {
       if (HEATMAP_PROGRESSIVE_TIMER) clearTimeout(HEATMAP_PROGRESSIVE_TIMER);
       currentHeatmapLayer = layerType;
@@ -9825,6 +9895,7 @@
 
       if (layerType === 'none') {
         clearCalculatedHeatmapAreas();
+        closeHeatmapCalculatedSummaryCard();
         if (realBtn) realBtn.style.display = 'none';
         if (realPill) realPill.style.display = 'none';
         if (banner) banner.style.display = 'none';

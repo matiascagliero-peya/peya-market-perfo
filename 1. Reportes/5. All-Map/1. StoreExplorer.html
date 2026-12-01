@@ -238,6 +238,53 @@
       </div>
     </div>
 
+    <!-- ── VENTANA FIJA: RESUMEN DE UBICACIONES CENSADAS POR BIGQUERY (HEATMAP) ── -->
+    <div id="heatmap-calculated-summary-card" class="custom-zone-card" style="display:none; width:420px; top:14px; left:14px; z-index:1001; border-left:4px solid #06b6d4;">
+      <div class="custom-zone-card-header" style="background:var(--bg-sheet-bar);">
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#06b6d4;"></span>
+          <span style="font-weight:800; font-size:12px; color:var(--text-sheet-title);">Ubicaciones Censadas BigQuery (Heatmap)</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button type="button" onclick="closeHeatmapCalculatedSummaryCard()" class="zone-close-btn" title="Cerrar ventana">&times;</button>
+        </div>
+      </div>
+      <div class="custom-zone-card-body" style="padding:10px 14px;">
+        <!-- Métricas Principales del Censo -->
+        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:5px; margin-bottom:8px;">
+          <div class="zone-kpi-box" style="border-color:rgba(6,182,212,0.3);">
+            <span class="zone-kpi-label">Puntos GPS</span>
+            <span class="zone-kpi-val" id="hm-card-points" style="color:#06b6d4;">—</span>
+          </div>
+          <div class="zone-kpi-box">
+            <span class="zone-kpi-label">Usuarios Censados</span>
+            <span class="zone-kpi-val" id="hm-card-users" style="color:var(--text-sheet-title);">—</span>
+          </div>
+          <div class="zone-kpi-box">
+            <span class="zone-kpi-label">Procesado BQ</span>
+            <span class="zone-kpi-val" id="hm-card-mb" style="color:#10b981;">—</span>
+          </div>
+        </div>
+
+        <!-- Cobertura y Límites Geográficos -->
+        <div style="font-size:9.5px; font-family:'JetBrains Mono',monospace; color:var(--text-sheet-muted); margin-bottom:8px; padding:4px 8px; background:var(--bg-sheet-bar); border-radius:5px; border:1px solid var(--border-sheet); display:flex; justify-content:space-between; align-items:center;">
+          <span id="hm-card-bounds-label">Área: —</span>
+          <span id="hm-card-time-label" style="color:#0284c7;">—</span>
+        </div>
+
+        <!-- Almacenes dentro del Área Censada -->
+        <div>
+          <div style="font-size:9px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase; margin-bottom:4px; display:flex; justify-content:space-between;">
+            <span>Almacenes dentro del Área Censada:</span>
+            <span id="hm-card-stores-count" style="color:#06b6d4; font-weight:800;">—</span>
+          </div>
+          <div id="hm-card-stores-list" style="display:flex; flex-direction:column; gap:4px; max-height:160px; overflow-y:auto;">
+            <!-- Inyectado dinámicamente -->
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- ── BARRA FLOTANTE DE CAPAS SOBRE EL MAPA (TOP RIGHT) ── -->
     <div class="map-floating-toolbar">
       <div class="toolbar-card">
