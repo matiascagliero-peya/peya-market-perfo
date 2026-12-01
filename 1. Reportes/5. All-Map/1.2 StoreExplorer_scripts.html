@@ -9642,6 +9642,12 @@
           if (bannerText) bannerText.textContent = `✓ CENSO 100% COMPLETO (BIGQUERY GPS) • ${totalUsers.toLocaleString('es-AR')} usuarios censados en ${cachedRaw.length.toLocaleString('es-AR')} domicilios (0 omitidos • Caché Local • 0 MB)`;
         }
 
+        // Dibujar marco perimetral visual en forma de cuadrado del área censada por BigQuery
+        drawCalculatedHeatmapArea(payload.min_lat, payload.max_lat, payload.min_lng, payload.max_lng, realPoints.length, totalUsers);
+
+        // Mostrar la ventana fija con las ubicaciones y métricas del área censada por BigQuery
+        renderHeatmapCalculatedSummaryCard(payload, realPoints, totalUsers, '0.0', 0);
+
         showToast(`Censo 100% cargado desde memoria: ${totalUsers.toLocaleString('es-AR')} usuarios únicos (${cachedRaw.length.toLocaleString('es-AR')} domicilios GPS • 0 MB)`, 'info');
         updateHeatmapScaleLegend(currentHeatmapLayer, null, realPoints);
         return;
@@ -9783,40 +9789,32 @@
       if (!map) return;
       clearCalculatedHeatmapAreas();
 
-      // Marco perimetral cian neón con esquinas nítidas
-      const rectPoly = new google.maps.Polyline({
-        path: [
-          { lat: minLat, lng: minLng },
-          { lat: maxLat, lng: minLng },
-          { lat: maxLat, lng: maxLng },
-          { lat: minLat, lng: maxLng },
-          { lat: minLat, lng: minLng }
-        ],
+      const nLat = Math.max(Number(minLat), Number(maxLat));
+      const sLat = Math.min(Number(minLat), Number(maxLat));
+      const eLng = Math.max(Number(minLng), Number(maxLng));
+      const wLng = Math.min(Number(minLng), Number(maxLng));
+
+      const bounds = {
+        north: nLat,
+        south: sLat,
+        east: eLng,
+        west: wLng
+      };
+
+      // Marco perimetral cian neón nativo en forma de cuadrado perfecto
+      const rect = new google.maps.Rectangle({
+        bounds: bounds,
         strokeColor: '#06b6d4',
-        strokeOpacity: 0.95,
-        strokeWeight: 2.2,
-        map: map,
-        zIndex: 55,
-        clickable: false
-      });
-
-      const fillPoly = new google.maps.Polygon({
-        paths: [
-          { lat: minLat, lng: minLng },
-          { lat: maxLat, lng: minLng },
-          { lat: maxLat, lng: maxLng },
-          { lat: minLat, lng: maxLng }
-        ],
-        strokeColor: 'transparent',
-        strokeWeight: 0,
+        strokeOpacity: 1.0,
+        strokeWeight: 3.5,
         fillColor: '#06b6d4',
-        fillOpacity: 0.04,
+        fillOpacity: 0.05,
         map: map,
-        zIndex: 54,
+        zIndex: 9999,
         clickable: false
       });
 
-      window.HEATMAP_CALCULATED_OVERLAYS.push(rectPoly, fillPoly);
+      window.HEATMAP_CALCULATED_OVERLAYS.push(rect);
     }
 
     function closeHeatmapCalculatedSummaryCard() {
