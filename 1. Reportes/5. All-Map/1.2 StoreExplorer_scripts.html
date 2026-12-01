@@ -7425,8 +7425,8 @@
       if (!isGridVisible || gridPolygons.length === 0) return;
       const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
 
-      // 1. Visibilidad de los números de usuarios: ocultar al alejarse para evitar amontonamiento
-      const showNumbers = (z >= 14);
+      // 1. Visibilidad de los números de usuarios: visibles a partir de zoom 12
+      const showNumbers = (z >= 12);
 
       gridNumberMarkers.forEach(m => {
         if (m) {
@@ -7434,26 +7434,25 @@
         }
       });
 
-      // 2. Grosor y opacidad del trazo de los recuadros según la distancia (LOD adaptativo)
-      let strokeW = 1.0;
+      // 2. Grosor y opacidad del trazo: siempre nítido y bien definido para ver los recuadros
+      let strokeW = 1.1;
       let strokeOp = 0.85;
 
       if (z >= 16) {
-        strokeW = 1.3;
+        strokeW = 1.4;
         strokeOp = 0.90;
       } else if (z === 15) {
-        strokeW = 1.0;
-        strokeOp = 0.75;
+        strokeW = 1.2;
+        strokeOp = 0.85;
       } else if (z === 14) {
-        strokeW = 0.60;
-        strokeOp = 0.45;
+        strokeW = 1.0;
+        strokeOp = 0.80;
       } else if (z === 13) {
-        strokeW = 0.30;
-        strokeOp = 0.25;
+        strokeW = 0.85;
+        strokeOp = 0.72;
       } else {
-        // z <= 12 (muy alejado): trazo ultra fino y suave para ver la distribución sin saturar
-        strokeW = 0.15;
-        strokeOp = 0.15;
+        strokeW = 0.70;
+        strokeOp = 0.65;
       }
 
       gridCellPolygons.forEach(p => {
@@ -7826,8 +7825,8 @@
               clickable: true
             });
 
-            // Número de Platform Users: mostrar en celdas representativas para mantener 60 FPS fluidos sin trabar la pantalla
-            if (platformUsers >= 60 || (hasUserData && maxPlatformUsers > 0 && (platformUsers / maxPlatformUsers) >= 0.22)) {
+            // Número de Platform Users: mostrar en todas las celdas con usuarios
+            if (platformUsers >= 10) {
               const formatCompactUserNumber = (num) => {
                 const n = Number(num) || 0;
                 if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
