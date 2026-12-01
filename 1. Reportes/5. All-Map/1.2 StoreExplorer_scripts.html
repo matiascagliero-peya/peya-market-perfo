@@ -6123,60 +6123,27 @@
           activePartner: activePartnerObj,
           coverageAreaKm2: activeAreaKm2
         });
-        createBoundaryCableForWarehouse(pId, coords, '#00f0ff', polygon);
+        createBoundaryCableForWarehouse(pId, coords, (colorDef && colorDef.stroke) ? colorDef.stroke : '#ea044e', polygon);
       }
     }
 
     // ============================================================
-    // CABLE ELÉCTRICO CON CORRIENTE & FRONTERAS ANIMADAS (BORDER FLOW)
-    // Línea animada de alto voltaje en grosor máximo (Negro y Verde / Negro y Rojo)
+    // CABLE PERIMETRAL ANIMADO CON DIRECCIÓN (SIEMPRE ACTIVO)
+    // Banda negra sólida con flechas lentas en el color exacto del shape
     // ============================================================
     var boundaryCablePolylines = new Map(); // whId -> google.maps.Polyline
     var boundaryAnimationTimer = null;
-    var isBoundaryCableActive = true;
-    var boundaryCableTheme = 'green'; // 'green' (Negro y Verde) | 'red' (Negro y Rojo)
     var boundaryAnimOffset = 0;
 
-    function getBoundaryCableArrowSymbol() {
-      const isGreen = (boundaryCableTheme === 'green');
+    function getBoundaryCableArrowSymbol(arrowColor = '#ea044e') {
       return {
         path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
         scale: 1.25, // Escala compacta para quedar 100% contenida DENTRO del cable negro
         strokeColor: 'transparent',
         strokeWeight: 0,
-        fillColor: isGreen ? '#00ff66' : '#ff0038',
+        fillColor: arrowColor || '#ea044e', // Toma el color exacto del shape
         fillOpacity: 1.0
       };
-    }
-
-    function toggleBoundaryCableColorTheme() {
-      boundaryCableTheme = (boundaryCableTheme === 'green') ? 'red' : 'green';
-      const btn = document.getElementById('btn-cable-color-theme');
-      if (btn) {
-        if (boundaryCableTheme === 'green') {
-          btn.textContent = '🟢 Verde';
-          btn.style.color = '#00ff66';
-        } else {
-          btn.textContent = '🔴 Rojo';
-          btn.style.color = '#ff0038';
-        }
-      }
-      showToast(`Cable perimetral: Negro y ${boundaryCableTheme === 'green' ? 'Verde Neón' : 'Rojo PeYa'}`, 'info');
-
-      // Actualizar inmediatamente los iconos en las polilíneas activas
-      const arrowSymbol = getBoundaryCableArrowSymbol();
-      const offsetStr = boundaryAnimOffset.toFixed(2) + '%';
-      boundaryCablePolylines.forEach(poly => {
-        if (poly && poly.getMap()) {
-          poly.set('icons', [
-            {
-              icon: arrowSymbol,
-              offset: offsetStr,
-              repeat: '24px'
-            }
-          ]);
-        }
-      });
     }
 
     function normalizePathForCable(coords, polygon = null) {
@@ -6250,21 +6217,28 @@
       return path;
     }
 
-    function createBoundaryCableForWarehouse(whId, coords, strokeColor = '#000000', polygon = null) {
+    function createBoundaryCableForWarehouse(whId, coords, shapeColor = '#ea044e', polygon = null) {
       if (!map) return;
       const normId = String(whId).trim();
 
       removeBoundaryCableForWarehouse(normId);
-      if (!isBoundaryCableActive) return;
 
       const closedPath = normalizePathForCable(coords, polygon);
       if (!closedPath || closedPath.length < 3) return;
 
-      const arrowSymbol = getBoundaryCableArrowSymbol();
+      // Color de las flechas: tomar directamente el color del shape del almacén
+      let actualArrowColor = shapeColor;
+      if (polygon && typeof polygon.get === 'function') {
+        const polyStroke = polygon.get('strokeColor');
+        if (polyStroke) actualArrowColor = polyStroke;
+      }
+      if (!actualArrowColor || actualArrowColor === '#000000') actualArrowColor = '#ea044e';
+
+      const arrowSymbol = getBoundaryCableArrowSymbol(actualArrowColor);
 
       const cablePoly = new google.maps.Polyline({
         path: closedPath,
-        strokeColor: '#000000', // Cable negro envolvente
+        strokeColor: '#000000', // La banda perimetral SIEMPRE es negra
         strokeOpacity: 0.95,
         strokeWeight: 3.8, // Grosor envolvente para contener la flecha (scale 1.25) adentro
         map: map,
@@ -6279,6 +6253,7 @@
         ]
       });
 
+      cablePoly._arrowColor = actualArrowColor;
       boundaryCablePolylines.set(normId, cablePoly);
       startBoundaryCableAnimation();
     }
@@ -6308,55 +6283,31 @@
       if (boundaryAnimationTimer) return;
 
       boundaryAnimationTimer = setInterval(() => {
-        if (!isBoundaryCableActive || boundaryCablePolylines.size === 0) return;
-        // Animación suave, calmada y mucho más lenta (0.22% por tick a 40ms)
-        boundaryAnimOffset = (boundaryAnimOffset + 0.22) % 100;
+        if (boundaryCablePolylines.size === 0) return;
+        // Animación suave, calmada y mucho más lenta (0.12% por tick a 40ms)
+        boundaryAnimOffset = (boundaryAnimOffset + 0.12) % 100;
 
         const offsetStr = boundaryAnimOffset.toFixed(2) + '%';
-        const arrowSymbol = getBoundaryCableArrowSymbol();
 
         boundaryCablePolylines.forEach(poly => {
           if (poly && poly.getMap()) {
+            const arrowCol = poly._arrowColor || '#ea044e';
             poly.set('icons', [
               {
-                icon: arrowSymbol,
+                icon: getBoundaryCableArrowSymbol(arrowCol),
                 offset: offsetStr,
                 repeat: '24px'
               }
             ]);
           }
         });
-      }, 35);
+      }, 40);
     }
 
     function stopBoundaryCableAnimation() {
       if (boundaryAnimationTimer) {
         clearInterval(boundaryAnimationTimer);
         boundaryAnimationTimer = null;
-      }
-    }
-
-    function toggleBoundaryCableVisibility(force) {
-      if (force !== undefined) {
-        isBoundaryCableActive = force;
-      } else {
-        isBoundaryCableActive = !isBoundaryCableActive;
-      }
-
-      const toggle = document.getElementById('boundary-cable-toggle');
-      if (toggle) toggle.checked = isBoundaryCableActive;
-
-      if (!isBoundaryCableActive) {
-        clearBoundaryCablePolylines();
-        showToast('Línea de corriente perimetral desactivada', 'info');
-      } else {
-        activePolygonsMap.forEach((entry, normId) => {
-          if (entry && (entry.polygon || entry.coords)) {
-            createBoundaryCableForWarehouse(normId, entry.coords, '#00f0ff', entry.polygon);
-          }
-        });
-        startBoundaryCableAnimation();
-        showToast('Línea de corriente (Cable con dirección) activada', 'success');
       }
     }
 
@@ -7119,15 +7070,14 @@
         drawGridOnMap();
       }
 
-      // 6. Asegurar que las líneas perimetrales (cables de corriente con dirección) estén activas
-      if (isBoundaryCableActive) {
-        activePolygonsMap.forEach((entry, normId) => {
-          if (entry && (entry.polygon || entry.coords)) {
-            createBoundaryCableForWarehouse(normId, entry.coords, '#00f0ff', entry.polygon);
-          }
-        });
-        startBoundaryCableAnimation();
-      }
+      // 6. Asegurar que las líneas perimetrales (banda negra con flechas del color del shape) estén activas
+      activePolygonsMap.forEach((entry, normId) => {
+        if (entry && (entry.polygon || entry.coords)) {
+          const sCol = (entry.polygon && entry.polygon.get && entry.polygon.get('strokeColor')) || '#ea044e';
+          createBoundaryCableForWarehouse(normId, entry.coords, sCol, entry.polygon);
+        }
+      });
+      startBoundaryCableAnimation();
 
       const selectedStores = allWarehouses.filter(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
 

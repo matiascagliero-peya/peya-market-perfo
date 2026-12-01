@@ -368,27 +368,6 @@
           </button>
         </div>
 
-        <!-- Toggle Cable de Corriente / Borde Animado con Dirección -->
-        <div class="toolbar-row has-shortcut-tip" onclick="toggleBoundaryCableVisibility()">
-          <span>Borde Corriente</span>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <button type="button" id="btn-cable-color-theme" onclick="event.stopPropagation(); toggleBoundaryCableColorTheme()" title="Alternar entre Negro y Verde / Negro y Rojo" style="background:#0f172a; border:1px solid #334155; color:#00ff66; font-size:9.5px; font-weight:800; border-radius:4px; padding:2px 7px; cursor:pointer; font-family:'JetBrains Mono',monospace;">
-              🟢 Verde
-            </button>
-            <label class="toggle-switch" onclick="event.stopPropagation()">
-              <input type="checkbox" id="boundary-cable-toggle" checked onchange="toggleBoundaryCableVisibility(this.checked)">
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="shortcut-tip-box tip-left">
-            <div class="shortcut-tip-header">
-              <span class="shortcut-tip-title">Borde Corriente (Grosor Máximo)</span>
-              <kbd class="shortcut-kbd">B</kbd>
-            </div>
-            <div class="shortcut-tip-desc">Presioná <b>B</b> para alternar la línea perimetral animada en grosor máximo. Clic en el botón 🟢/🔴 para alternar entre <b>Negro y Verde</b> o <b>Negro y Rojo</b>.</div>
-          </div>
-        </div>
-
         <!-- Botón Directo: Zonas de Solapamiento -->
         <button type="button" id="btn-toggle-dispute-zones" class="toolbar-select has-shortcut-tip" style="text-align:center; font-weight:700; background:var(--bg-sheet-card); border:1px solid var(--border-sheet); color:var(--text-sheet-body); margin-top:4px; display:flex; align-items:center; justify-content:center; gap:6px; cursor:pointer;" onclick="toggleDisputeZonesVisibility()" title="Detectar y colorear áreas de intersección territorial entre 2 o más tiendas">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="9" cy="12" r="6"></circle><circle cx="15" cy="12" r="6"></circle></svg>
