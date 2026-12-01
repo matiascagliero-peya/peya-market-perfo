@@ -6397,7 +6397,7 @@
     }
 
     function createAnnularWedgeGeojson(centerLng, centerLat, innerKm, outerKm, startDeg, endDeg) {
-      const steps = 16;
+      const steps = 8; // 8 pasos generan arcos suaves y reducen a la mitad los vértices a recortar
       let start = startDeg;
       let end = endDeg;
       if (end <= start) end += 360;
@@ -6665,6 +6665,8 @@
     };
 
     // Dibuja los anillos concéntricos divididos por defecto en sus 4 cuadrantes (N, E, S, O) recortados contra la cobertura
+    var SECTOR_GEOMETRY_CACHE = new Map();
+
     function drawWarehouseRings(w, pos, currentMonth) {
       if (!isRingsVisible || !w || !pos) return;
       const whId = String(w.warehouse_id).trim();
@@ -6709,27 +6711,33 @@
         const ringZIndex = 30 + (RING_RADII_METERS.length - rIdx);
         const ringLabel = RING_LABELS[rIdx] || `${radiusKm} KM`;
 
-        // 1. Determinar el rango de usuarios (minUsers y maxUsers) entre todas las subdivisiones de este anillo
+        // 1. Determinar el rango de usuarios entre las subdivisiones de este anillo
         const sectorUserCounts = {};
+        sectorsList.forEach(s => { sectorUserCounts[s.key] = 0; });
         let minUsers = Infinity;
         let maxUsers = -1;
 
-        sectorsList.forEach(sector => {
-          let users = 0;
-          if (window.RAW_REAL_BQ_POINTS && Array.isArray(window.RAW_REAL_BQ_POINTS) && window.RAW_REAL_BQ_POINTS.length > 0) {
-            window.RAW_REAL_BQ_POINTS.forEach(pt => {
-              const pLat = Number(pt.lat);
-              const pLng = Number(pt.lng);
-              if (isNaN(pLat) || isNaN(pLng)) return;
-              const d = getDistanceKm(pos.lat, pos.lng, pLat, pLng);
-              if (d >= innerKm && d < radiusKm) {
-                const b = getBearing(pos.lat, pos.lng, pLat, pLng);
-                if (isAngleInSector(b, sector.startDeg, sector.endDeg)) {
-                  users += Number(pt.peya_users || 1);
-                }
+        if (window.RAW_REAL_BQ_POINTS && Array.isArray(window.RAW_REAL_BQ_POINTS) && window.RAW_REAL_BQ_POINTS.length > 0) {
+          window.RAW_REAL_BQ_POINTS.forEach(pt => {
+            const pLat = Number(pt.lat);
+            const pLng = Number(pt.lng);
+            if (isNaN(pLat) || isNaN(pLng)) return;
+            const d = getDistanceKm(pos.lat, pos.lng, pLat, pLng);
+            if (d >= innerKm && d < radiusKm) {
+              const b = getBearing(pos.lat, pos.lng, pLat, pLng);
+              const matchedSec = sectorsList.find(s => isAngleInSector(b, s.startDeg, s.endDeg));
+              if (matchedSec) {
+                sectorUserCounts[matchedSec.key] = (sectorUserCounts[matchedSec.key] || 0) + Number(pt.peya_users || 1);
               }
-            });
-          } else {
+            }
+          });
+          sectorsList.forEach(s => {
+            const u = sectorUserCounts[s.key] || 0;
+            if (u > maxUsers) maxUsers = u;
+            if (u < minUsers) minUsers = u;
+          });
+        } else {
+          sectorsList.forEach(sector => {
             const cardinalRow = (allRingsData || []).find(r =>
               matchStore(r, w) &&
               matchRing(r.ringBase || r.anillo, ringLabel) &&
@@ -6737,47 +6745,56 @@
             );
             const cardTotal = cardinalRow ? Number(cardinalRow.covered_maus || 0) : 1000;
             const weight = sector.urbanWeight || 0.50;
-            users = Math.max(1, Math.round(cardTotal * weight));
-          }
+            const users = Math.max(1, Math.round(cardTotal * weight));
+            sectorUserCounts[sector.key] = users;
+            if (users > maxUsers) maxUsers = users;
+            if (users < minUsers) minUsers = users;
+          });
+        }
 
-          sectorUserCounts[sector.key] = users;
-          if (users > maxUsers) maxUsers = users;
-          if (users < minUsers) minUsers = users;
-        });
-
-        // 2. Renderizar las 8 subdivisiones aplicando gradiente térmico de alto contraste
+        // 2. Renderizar las 8 subdivisiones aplicando gradiente térmico de alto contraste con caché de geometrías
         sectorsList.forEach(sector => {
           try {
-            const wedge = createAnnularWedgeGeojson(pos.lng, pos.lat, innerKm, radiusKm, sector.startDeg, sector.endDeg);
-            const insideSector = turf.intersect(wedge, coverageFeature);
+            const geomCacheKey = `${whId}__${currentMonth}__${rIdx}__${sector.key}`;
+            let sectorCoords = SECTOR_GEOMETRY_CACHE.get(geomCacheKey);
 
-            if (insideSector && insideSector.geometry) {
-              const sectorCoords = extractPolygonCoordinates(insideSector.geometry);
-              const isValid = sectorCoords && (Array.isArray(sectorCoords[0]) ? sectorCoords[0].length >= 3 : sectorCoords.length >= 3);
-              if (isValid) {
-                const u = sectorUserCounts[sector.key] || 0;
-                const userRatio = (maxUsers > minUsers) ? ((u - minUsers) / (maxUsers - minUsers)) : 0.5;
-                const isPeakSector = (u === maxUsers && maxUsers > 0);
+            if (!sectorCoords) {
+              const wedge = createAnnularWedgeGeojson(pos.lng, pos.lat, innerKm, radiusKm, sector.startDeg, sector.endDeg);
+              const insideSector = turf.intersect(wedge, coverageFeature);
+              if (insideSector && insideSector.geometry) {
+                const extracted = extractPolygonCoordinates(insideSector.geometry);
+                const isValid = extracted && (Array.isArray(extracted[0]) ? extracted[0].length >= 3 : extracted.length >= 3);
+                if (isValid) {
+                  sectorCoords = extracted;
+                  SECTOR_GEOMETRY_CACHE.set(geomCacheKey, sectorCoords);
+                }
+              }
+            }
 
-                // CONTRASTE CROMÁTICO POTENTE (Visible a simple vista desde antes):
-                // A mayor densidad de usuarios, color significativamente más oscuro y sólido:
-                const darkenPercent = 0.08 + (userRatio * 0.44); // De 8% a 52% más oscuro
-                const sectorFillColor = darkenHexColor(ringColor, darkenPercent);
-                const sectorFillOpacity = 0.20 + (userRatio * 0.58); // De 0.20 (translúcido) a 0.78 (sólido y profundo)
+            if (sectorCoords) {
+              const u = sectorUserCounts[sector.key] || 0;
+              const userRatio = (maxUsers > minUsers) ? ((u - minUsers) / (maxUsers - minUsers)) : 0.5;
+              const isPeakSector = (u === maxUsers && maxUsers > 0);
 
-                const sectorPoly = new google.maps.Polygon({
-                  map: map,
-                  paths: sectorCoords,
-                  strokeColor: '#ffffff',
-                  strokeOpacity: 0.50,
-                  strokeWeight: 1.0, // Línea sutil para las subdivisiones internas
-                  fillColor: sectorFillColor,
-                  fillOpacity: sectorFillOpacity,
-                  zIndex: isPeakSector ? (ringZIndex + 2) : ringZIndex,
-                  clickable: true
-                });
+              // CONTRASTE CROMÁTICO POTENTE (Visible a simple vista desde antes):
+              // A mayor densidad de usuarios, color significativamente más oscuro y sólido:
+              const darkenPercent = 0.08 + (userRatio * 0.44); // De 8% a 52% más oscuro
+              const sectorFillColor = darkenHexColor(ringColor, darkenPercent);
+              const sectorFillOpacity = 0.20 + (userRatio * 0.58); // De 0.20 (translúcido) a 0.78 (sólido y profundo)
 
-                sectorPoly._ringLabel = ringLabel;
+              const sectorPoly = new google.maps.Polygon({
+                map: map,
+                paths: sectorCoords,
+                strokeColor: '#ffffff',
+                strokeOpacity: 0.50,
+                strokeWeight: 1.0, // Línea sutil para las subdivisiones internas
+                fillColor: sectorFillColor,
+                fillOpacity: sectorFillOpacity,
+                zIndex: isPeakSector ? (ringZIndex + 2) : ringZIndex,
+                clickable: true
+              });
+
+              sectorPoly._ringLabel = ringLabel;
                 sectorPoly._sectorKey = sector.key;
                 sectorPoly._sectorName = sector.name;
                 sectorPoly._whId = whId;
@@ -6806,7 +6823,6 @@
 
                 ringCircles.push(sectorPoly);
               }
-            }
           } catch(eSec) {}
         });
       });
