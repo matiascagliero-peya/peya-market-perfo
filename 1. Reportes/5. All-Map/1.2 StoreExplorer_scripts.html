@@ -3668,10 +3668,15 @@
 
       hoverInfoWindow.setContent(content);
       hoverInfoWindow.setPosition(latLng);
-      hoverInfoWindow.open(map);
+
+      const clientX = (domEvent && domEvent.clientX) ? domEvent.clientX : lastMouseClientX;
+      const clientY = (domEvent && domEvent.clientY) ? domEvent.clientY : lastMouseClientY;
+      if (typeof showFloatingHoverCard === 'function') {
+        showFloatingHoverCard(content, clientX, clientY);
+      }
     }
 
-    function showHoverCardForWarehouse(w, latLng, isInsideCoverage = true, activePartnerObj = null) {
+    function showHoverCardForWarehouse(w, latLng, isInsideCoverage = true, activePartnerObj = null, domEvent = null) {
       // Si los cuadrantes están visibles, no intervenir: los cuadrantes manejan su propio hover card
       if (isGridVisible) {
         return;
@@ -3680,12 +3685,13 @@
       // REGLA ESTRICTA: Si el cursor no está dentro del polígono de cobertura (ej. zona gris de anillos), jamás activar
       if (!isInsideCoverage || !isPointInsideWarehouseCoverage(w, latLng)) {
         if (hoverInfoWindow) hoverInfoWindow.close();
+        if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         return;
       }
 
       // Si los anillos concéntricos están activos, cambiar la ventana de hover a la ventana de anillo de inmediato
       if (isRingsVisible) {
-        showHoverCardForRing(w, null, null, latLng);
+        showHoverCardForRing(w, null, null, latLng, null, domEvent);
         return;
       }
 
@@ -7369,14 +7375,89 @@
       gridPolygons = [];
       gridCellPolygons = [];
       gridNumberMarkers = [];
+      hideFloatingHoverCard();
+    }
+
+    // ============================================================
+    // TOOLTIP FLOTANTE ULTRA-RÁPIDO PEGADO AL CURSOR (SIEMPRE VISIBLE)
+    // ============================================================
+    let lastMouseClientX = window.innerWidth / 2;
+    let lastMouseClientY = window.innerHeight / 2;
+
+    window.addEventListener('mousemove', function(e) {
+      if (e && e.clientX !== undefined) {
+        lastMouseClientX = e.clientX;
+        lastMouseClientY = e.clientY;
+        const card = document.getElementById('map-floating-hover-card');
+        if (card && card.style.display === 'block') {
+          positionFloatingHoverCard(lastMouseClientX, lastMouseClientY);
+        }
+      }
+    }, { passive: true });
+
+    function showFloatingHoverCard(htmlContent, clientX = null, clientY = null) {
+      const card = document.getElementById('map-floating-hover-card');
+      if (!card) return;
+
+      card.innerHTML = htmlContent;
+      card.style.display = 'block';
+
+      const x = (clientX !== null && clientX !== undefined && clientX > 0) ? clientX : lastMouseClientX;
+      const y = (clientY !== null && clientY !== undefined && clientY > 0) ? clientY : lastMouseClientY;
+      positionFloatingHoverCard(x, y);
+
+      if (hoverInfoWindow) {
+        hoverInfoWindow.close();
+      }
+    }
+
+    function positionFloatingHoverCard(clientX, clientY) {
+      const card = document.getElementById('map-floating-hover-card');
+      if (!card || card.style.display === 'none') return;
+
+      const cardW = card.offsetWidth || 385;
+      const cardH = card.offsetHeight || 180;
+      const pad = 12;
+
+      // 1. Horizontal: Centrado en el cursor con clamp estricto para que NUNCA se corte
+      let left = clientX - (cardW / 2);
+      if (left < pad) left = pad;
+      if (left + cardW > window.innerWidth - pad) {
+        left = window.innerWidth - cardW - pad;
+      }
+
+      // 2. Vertical: CASI PEGADO AL MOUSE, UN POCO MÁS ARRIBA (a 8px del puntero)
+      let top = clientY - cardH - 8;
+      // Si se cortaría por el borde superior de la pantalla, voltear hacia abajo (a 16px del cursor)
+      if (top < pad) {
+        top = clientY + 16;
+      }
+
+      card.style.left = `${left}px`;
+      card.style.top = `${top}px`;
+    }
+
+    function hideFloatingHoverCard() {
+      const card = document.getElementById('map-floating-hover-card');
+      if (card) {
+        card.style.display = 'none';
+        card.innerHTML = '';
+      }
+      if (hoverInfoWindow) {
+        hoverInfoWindow.close();
+      }
     }
 
     function updateGridLevelOfDetail(zoom = null) {
       if (!isGridVisible || gridPolygons.length === 0) return;
       const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
 
-      // 1. Visibilidad de los números de usuarios: visibles a partir de zoom 12
-      const showNumbers = (z >= 12);
+      const isMicroCuadra = (gridDivisionCount === 'manzanas' || parseInt(gridDivisionCount, 10) >= 32);
+
+      // 1. Visibilidad de los números de usuarios:
+      // En micro-cuadras solo mostrar de cerca (z >= 16)
+      // En normal a partir de z >= 14
+      const showNumbers = isMicroCuadra ? (z >= 15) : (z >= 14);
 
       gridNumberMarkers.forEach(m => {
         if (m) {
@@ -7384,25 +7465,41 @@
         }
       });
 
-      // 2. Grosor y opacidad del trazo: siempre nítido y bien definido para ver los recuadros
-      let strokeW = 1.1;
-      let strokeOp = 0.85;
+      // 2. Grosor y opacidad del trazo:
+      // Al alejarse en micro-cuadras (z <= 14), QUITAR EL BORDE (strokeWeight: 0)
+      // para que se aprecie una superficie suave y no una malla negra horrible saturada
+      let strokeW = 1.0;
+      let strokeOp = 0.80;
 
-      if (z >= 16) {
-        strokeW = 1.4;
-        strokeOp = 0.90;
-      } else if (z === 15) {
-        strokeW = 1.2;
-        strokeOp = 0.85;
-      } else if (z === 14) {
-        strokeW = 1.0;
-        strokeOp = 0.80;
-      } else if (z === 13) {
-        strokeW = 0.85;
-        strokeOp = 0.72;
+      if (isMicroCuadra) {
+        if (z >= 16) {
+          strokeW = 0.75;
+          strokeOp = 0.75;
+        } else if (z === 15) {
+          strokeW = 0.40;
+          strokeOp = 0.40;
+        } else {
+          // De lejos: CERO borde para que no se vea feo ni empastado
+          strokeW = 0;
+          strokeOp = 0;
+        }
       } else {
-        strokeW = 0.70;
-        strokeOp = 0.65;
+        if (z >= 16) {
+          strokeW = 1.4;
+          strokeOp = 0.90;
+        } else if (z === 15) {
+          strokeW = 1.1;
+          strokeOp = 0.85;
+        } else if (z === 14) {
+          strokeW = 0.80;
+          strokeOp = 0.70;
+        } else if (z === 13) {
+          strokeW = 0.40;
+          strokeOp = 0.35;
+        } else {
+          strokeW = 0;
+          strokeOp = 0;
+        }
       }
 
       gridCellPolygons.forEach(p => {
@@ -7880,34 +7977,24 @@
                 </div>
               `;
 
-              if (!hoverInfoWindow) {
-                hoverInfoWindow = new google.maps.InfoWindow({
-                  disableAutoPan: true,
-                  headerDisabled: true,
-                  pixelOffset: new google.maps.Size(0, -30)
-                });
-              } else {
-                hoverInfoWindow.setOptions({
-                  disableAutoPan: true,
-                  headerDisabled: true,
-                  pixelOffset: new google.maps.Size(0, -30)
-                });
-              }
-
-              const popupPos = (e && e.latLng) ? e.latLng : centerPt;
-              hoverInfoWindow.setContent(`
-                <div style="pointer-events:none; font-family:'Outfit',sans-serif; padding:8px 11px; min-width:215px; font-size:11px; background:${cardBg}; border-radius:7px; border:1.5px solid ${cardBorderCol}; box-shadow:0 8px 24px rgba(0,0,0,0.45);">
+              const cardHtml = `
+                <div style="pointer-events:none; font-family:'Outfit',sans-serif; padding:10px 14px; width:260px; font-size:11px; background:${cardBg}; border-radius:8px; border:2px solid ${cardBorderCol}; box-shadow:0 12px 32px rgba(0,0,0,0.55);">
                   <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;">
                     <span style="color:${strokeCol}; font-size:9.5px; text-transform:uppercase; font-weight:800;">${cellTitle}</span>
                     ${statusTag}
                   </div>
-                  <div style="font-weight:800; font-size:12px; color:${cardTitleCol};">${whsObj.warehouse_name || 'Almacén'}</div>
+                  <div style="font-weight:800; font-size:13px; color:${cardTitleCol}; margin-bottom:1px;">${whsObj.warehouse_name || 'Almacén'}</div>
                   <div style="font-size:9.5px; color:${cardMutedCol}; font-family:'JetBrains Mono',monospace;">${areaLabel}</div>
                   ${metricsHtml}
                 </div>
-              `);
-              hoverInfoWindow.setPosition(popupPos);
-              hoverInfoWindow.open(map);
+              `;
+
+              const clientX = (e && e.domEvent && e.domEvent.clientX) ? e.domEvent.clientX : lastMouseClientX;
+              const clientY = (e && e.domEvent && e.domEvent.clientY) ? e.domEvent.clientY : lastMouseClientY;
+
+              if (typeof showFloatingHoverCard === 'function') {
+                showFloatingHoverCard(cardHtml, clientX, clientY);
+              }
             }
 
             cellPoly.addListener('mouseover', function(e) {
@@ -7924,8 +8011,10 @@
             });
 
             cellPoly.addListener('mousemove', function(e) {
-              if (hoverInfoWindow && e && e.latLng) {
-                hoverInfoWindow.setPosition(e.latLng);
+              const x = (e && e.domEvent && e.domEvent.clientX) ? e.domEvent.clientX : lastMouseClientX;
+              const y = (e && e.domEvent && e.domEvent.clientY) ? e.domEvent.clientY : lastMouseClientY;
+              if (typeof positionFloatingHoverCard === 'function') {
+                positionFloatingHoverCard(x, y);
               }
             });
 
@@ -7935,6 +8024,7 @@
                 strokeWeight: isManzanasMode ? 0.8 : (hasUserData ? 1.4 : 1.2),
                 strokeColor: strokeCol
               });
+              if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
               if (hoverInfoWindow) hoverInfoWindow.close();
             });
 

@@ -430,12 +430,14 @@ function buildHtml() {
   nav = nav.replace(/<\?=\s*\(typeof activePage[^?]+\)\s*\?>/g, '');
   nav = nav.replace(/<\?\s*if\s*\([^?]+\)\s*\{\s*\?>/g, '');
   nav = nav.replace(/<\?\s*\}\s*\?>/g, '');
+  nav = nav.replace(/<\?[\s\S]*?\?>/g, '');
 
   html = html.replace(/<\?!=\s*include\(['"]1\.3 StoreExplorer_styles['"]\);?\s*\?>/g, () => styles);
   html = html.replace(/<\?!=\s*include\(['"]_nav['"][\s\S]*?\?>/g, () => nav);
   html = html.replace(/<\?!=\s*include\(['"]1\.2 StoreExplorer_scripts['"]\);?\s*\?>/g, () => scripts);
   html = html.replace(/<\?!=\s*preloadedInitialData\s*\|\|\s*'null'\s*\?>/g, () => JSON.stringify(INITIAL_DATA_PAYLOAD));
   html = html.replace(/<\?=\s*\(typeof isDebugMode[^?]+\)\s*\?>/g, () => 'display:none;');
+  html = html.replace(/<\?[\s\S]*?\?>/g, '');
 
   const mockScript = `
   <script>

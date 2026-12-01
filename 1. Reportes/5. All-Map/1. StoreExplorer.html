@@ -71,6 +71,9 @@
   <?!= include('_nav', { activePage: 'explorer', scriptUrl: scriptUrl, isAdmin: (typeof isAdmin !== 'undefined' ? isAdmin : false) }); ?>
 
   <div id="app-container">
+    <!-- ── VENTANA FLOTANTE DE HOVER SIEMPRE VISIBLE Y PEGADA AL MOUSE ── -->
+    <div id="map-floating-hover-card" style="position:fixed; z-index:9999999; pointer-events:none; display:none; will-change:top, left; filter:drop-shadow(0 12px 28px rgba(0,0,0,0.35));"></div>
+
     <!-- ── MINI MENSAJE DE CARGA DE SHAPE ── -->
     <div id="shape-loading-pill" class="shape-loading-pill" style="display:none;">
       <span class="mini-spinner"></span>
