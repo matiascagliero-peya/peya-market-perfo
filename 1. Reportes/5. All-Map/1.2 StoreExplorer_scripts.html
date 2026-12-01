@@ -916,8 +916,22 @@
           return;
         }
         toggleBottomSheet(false);
+        if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         if (hoverInfoWindow) hoverInfoWindow.close();
         if (currentDetailInfoWindow) currentDetailInfoWindow.close();
+      });
+
+      // Ocultar tarjeta flotante cuando el mouse se mueve en el fondo del mapa (fuera de shapes)
+      map.addListener('mousemove', () => {
+        if (typeof hideFloatingHoverCard === 'function') {
+          hideFloatingHoverCard();
+        }
+      });
+
+      map.addListener('dragstart', () => {
+        if (typeof hideFloatingHoverCard === 'function') {
+          hideFloatingHoverCard();
+        }
       });
 
       map.addListener('dblclick', (e) => {
@@ -1844,8 +1858,14 @@
     function warmupPreloadedPolygons(polygonsList, targetMonth) {
       if (!polygonsList || !Array.isArray(polygonsList)) return;
       polygonsList.forEach(pData => {
-        const cacheKey = `${String(pData.warehouse_id).trim()}__${targetMonth}`;
-        CLIENT_MEMORY_CACHE.polygons.set(cacheKey, pData);
+        const whId = String(pData.warehouse_id).trim();
+        CLIENT_MEMORY_CACHE.polygons.set(`${whId}__${targetMonth}`, pData);
+        if (allAvailableMonths && allAvailableMonths.length > 0) {
+          allAvailableMonths.forEach(m => {
+            const mDate = m.month_date || m;
+            CLIENT_MEMORY_CACHE.polygons.set(`${whId}__${mDate}`, pData);
+          });
+        }
       });
       window.logLiveDebug(`Polígonos pre-cargados en caché: ${polygonsList.length}`);
     }
@@ -2056,13 +2076,23 @@
     function fetchInitialData() {
       window.logLiveDebug('fetchInitialData() iniciado');
 
-      // 0. Revisar sessionStorage local del navegador para carga instantánea (5 ms al volver de otra pestaña)
+      // 0. Si el HTML vino con datos frescos pre-inyectados (__INITIAL_MAPSTER_DATA__), usarlos directamente con máxima prioridad
+      try {
+        if (window.__INITIAL_MAPSTER_DATA__ && window.__INITIAL_MAPSTER_DATA__.warehouses && window.__INITIAL_MAPSTER_DATA__.warehouses.length > 0) {
+          window.logLiveDebug(`Datos instantáneos inyectados en HTML (__INITIAL_MAPSTER_DATA__): ${window.__INITIAL_MAPSTER_DATA__.warehouses.length} almacenes`, 'success');
+          try { sessionStorage.setItem('mapster_initial_data', JSON.stringify(window.__INITIAL_MAPSTER_DATA__)); } catch(e) {}
+          processInitialData(window.__INITIAL_MAPSTER_DATA__);
+          return;
+        }
+      } catch(eInj) {}
+
+      // 0.1 Revisar sessionStorage local del navegador para carga instantánea (solo si incluye shapes pre-cargados)
       try {
         const cachedRaw = sessionStorage.getItem('mapster_initial_data');
         if (cachedRaw) {
           const cached = JSON.parse(cachedRaw);
-          if (cached && cached.warehouses && cached.warehouses.length > 0) {
-            window.logLiveDebug(`Datos instantáneos desde sessionStorage (${cached.warehouses.length} almacenes) en 5ms`, 'success');
+          if (cached && cached.warehouses && cached.warehouses.length > 0 && cached.preloadedPolygons && cached.preloadedPolygons.length > 0) {
+            window.logLiveDebug(`Datos instantáneos desde sessionStorage (${cached.warehouses.length} almacenes, ${cached.preloadedPolygons.length} shapes) en 5ms`, 'success');
             processInitialData(cached);
 
             // Revalidación silenciosa en segundo plano sin bloquear al usuario
@@ -7031,6 +7061,7 @@
             showHoverCardForWarehouse(w, pos);
           });
           marker.addListener('mouseout', () => {
+            if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
             if (hoverInfoWindow) hoverInfoWindow.close();
           });
 
@@ -7069,8 +7100,29 @@
 
         missingFromMap.forEach(id => {
           const cacheKey = `${id}__${mDate}`;
-          if (CLIENT_MEMORY_CACHE.polygons.has(cacheKey)) {
-            const pData = CLIENT_MEMORY_CACHE.polygons.get(cacheKey);
+          let pData = CLIENT_MEMORY_CACHE.polygons.get(cacheKey);
+
+          // FALLBACK ROBUSTO 1: Buscar este warehouse_id en cualquier mes de la caché en memoria
+          if (!pData) {
+            for (let [k, v] of CLIENT_MEMORY_CACHE.polygons.entries()) {
+              if (k.startsWith(`${id}__`) && v) {
+                pData = v;
+                CLIENT_MEMORY_CACHE.polygons.set(cacheKey, pData);
+                break;
+              }
+            }
+          }
+
+          // FALLBACK ROBUSTO 2: Buscar en window.MOCK_ALL_POLYGONS o initialData.preloadedPolygons
+          if (!pData) {
+            const pool = (window.MOCK_ALL_POLYGONS || (initialData && initialData.preloadedPolygons) || []);
+            pData = pool.find(p => String(p.warehouse_id).trim() === id);
+            if (pData) {
+              CLIENT_MEMORY_CACHE.polygons.set(cacheKey, pData);
+            }
+          }
+
+          if (pData) {
             // 1. PRIMERO: Dibujar cobertura
             drawMultiDatePolygonOnMap(pData, mDate, colorDef, isPrimary);
 
@@ -7472,6 +7524,14 @@
         lastMouseClientY = e.clientY;
         const card = document.getElementById('map-floating-hover-card');
         if (card && card.style.display === 'block') {
+          const mapDiv = document.getElementById('main-map');
+          if (mapDiv) {
+            const rect = mapDiv.getBoundingClientRect();
+            if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+              hideFloatingHoverCard();
+              return;
+            }
+          }
           positionFloatingHoverCard(lastMouseClientX, lastMouseClientY);
         }
       }
