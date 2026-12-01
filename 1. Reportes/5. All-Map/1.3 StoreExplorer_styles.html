@@ -1823,12 +1823,12 @@
       font-weight: 700;
     }
 
-    /* ── Card Flotante de Análisis de Zona Seleccionada ── */
+    /* ── Card Flotante de Análisis de Zona Seleccionada (Compacta y Panorámica) ── */
     .custom-zone-card {
       position: absolute;
       top: 14px;
       left: 14px;
-      width: 320px;
+      width: 440px;
       max-width: calc(100vw - 28px);
       background: var(--bg-sheet-card);
       border: 1px solid var(--border-sheet);
@@ -1839,7 +1839,7 @@
       animation: modalFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .custom-zone-card-header {
-      padding: 9px 12px;
+      padding: 7px 12px;
       background: var(--bg-sheet-bar);
       border-bottom: 1px solid var(--border-sheet);
       display: flex;
@@ -1860,30 +1860,25 @@
       color: var(--brand-red);
     }
     .custom-zone-card-body {
-      padding: 10px 12px;
+      padding: 8px 12px;
       background: var(--bg-sheet-card);
     }
     .zone-kpis-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 5px;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 3px;
     }
     .zone-kpi-box {
       background: var(--bg-sheet-bar);
       border: 1px solid var(--border-sheet);
-      border-radius: 5px;
-      padding: 5px 8px;
+      border-radius: 4px;
+      padding: 3px 5px;
       display: flex;
       flex-direction: column;
-      gap: 1px;
-    }
-      padding: 5px 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
+      gap: 0;
     }
     .zone-kpi-label {
-      font-size: 8.5px;
+      font-size: 7.5px;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.3px;

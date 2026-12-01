@@ -829,6 +829,25 @@
       }, 350);
     }
 
+    function getCorrectedClickLatLng(e) {
+      if (!e) return null;
+      const zoomFactor = parseFloat(document.body.style.zoom) || 1.0;
+      if (Math.abs(zoomFactor - 1.0) < 0.01 || !e.domEvent || !window.mapOverlayProjection) {
+        return e.latLng;
+      }
+      try {
+        const mapDiv = map.getDiv();
+        const rect = mapDiv.getBoundingClientRect();
+        const x = (e.domEvent.clientX - rect.left) / zoomFactor;
+        const y = (e.domEvent.clientY - rect.top) / zoomFactor;
+        const latLng = window.mapOverlayProjection.fromContainerPixelToLatLng(new google.maps.Point(x, y));
+        if (latLng && !isNaN(latLng.lat()) && !isNaN(latLng.lng())) {
+          return latLng;
+        }
+      } catch(err) {}
+      return e.latLng;
+    }
+
     function initGoogleMap() {
       if (typeof google === 'undefined' || !google.maps) {
         setTimeout(initGoogleMap, 150);
@@ -863,14 +882,28 @@
 
       updateThemeStyles(activeTheme);
 
-      // Cerrar la ventana flotante inferior cuando el usuario toca el mapa (o agregar punto si dibuja polígono)
+      // Overlay invisible para convertir con precisión píxeles del mouse a LatLng compensando zoom de CSS
+      window.mapOverlayProjection = null;
+      var mapOverlayHelper = new google.maps.OverlayView();
+      mapOverlayHelper.draw = function() {
+        window.mapOverlayProjection = this.getProjection();
+      };
+      mapOverlayHelper.setMap(map);
+
+      // Cerrar la ventana flotante inferior cuando el usuario toca el mapa (o agregar punto si dibuja polígono con corrección exacta)
       map.addListener('click', (e) => {
-        if (isCustomPolygonDrawing && e && e.latLng) {
-          addPointToCustomPolygon(e.latLng);
+        if (isCustomPolygonDrawing && e) {
+          const latLng = getCorrectedClickLatLng(e);
+          if (latLng) {
+            addPointToCustomPolygon(latLng);
+          }
           return;
         }
-        if (isExpansionSimActive && e && e.latLng) {
-          onSimulationMapClick(e.latLng);
+        if (isExpansionSimActive && e) {
+          const latLng = getCorrectedClickLatLng(e);
+          if (latLng) {
+            onSimulationMapClick(latLng);
+          }
           return;
         }
         toggleBottomSheet(false);
@@ -3363,7 +3396,7 @@
       return null;
     }
 
-    function showHoverCardForRing(w, ringLabel, ringColor, latLng, sector = null) {
+    function showHoverCardForRing(w, ringLabel, ringColor, latLng, sector = null, domEvent = null) {
       if (!map || !w) return;
 
       const pos = getWarehousePosition(w);
@@ -6704,7 +6737,12 @@
       if (!isRingsVisible || !w || !pos) return;
       const whId = String(w.warehouse_id).trim();
       const cacheKey = `${whId}__${currentMonth}`;
-      const pData = CLIENT_MEMORY_CACHE.polygons.get(cacheKey);
+      let pData = CLIENT_MEMORY_CACHE.polygons.get(cacheKey);
+      if (!pData) {
+        pData = CLIENT_MEMORY_CACHE.polygons.get(`${whId}__2026-10-01`) ||
+                CLIENT_MEMORY_CACHE.polygons.get(`${whId}__2026-09-01`) ||
+                Array.from(CLIENT_MEMORY_CACHE.polygons.values()).find(p => String(p.warehouse_id).trim() === whId);
+      }
 
       let coverageFeature = null;
       if (pData && pData.geojson && typeof turf !== 'undefined') {
@@ -9678,6 +9716,9 @@
 
                 updateHeatmapScaleLegend(currentHeatmapLayer, null, realPoints);
 
+                // Dibujar líneas perimetrales visuales del área calculada por BigQuery
+                drawCalculatedHeatmapArea(payload.min_lat, payload.max_lat, payload.min_lng, payload.max_lng, realPoints.length, totalUsers);
+
                 showToast(`✓ BigQuery completado y guardado en almacenamiento local: ${realPoints.length.toLocaleString('es-AR')} domicilios reales cargados (${mb} MB procesados • ${slots} Slots)`, 'success');
               } else {
                 showToast(res && res.error ? `Aviso BigQuery: ${res.error}` : 'No se encontraron coordenadas en esta vista', 'warning');
@@ -9706,6 +9747,57 @@
       }
     };
 
+    window.HEATMAP_CALCULATED_OVERLAYS = window.HEATMAP_CALCULATED_OVERLAYS || [];
+
+    function clearCalculatedHeatmapAreas() {
+      if (window.HEATMAP_CALCULATED_OVERLAYS && Array.isArray(window.HEATMAP_CALCULATED_OVERLAYS)) {
+        window.HEATMAP_CALCULATED_OVERLAYS.forEach(ov => {
+          if (ov && typeof ov.setMap === 'function') ov.setMap(null);
+        });
+        window.HEATMAP_CALCULATED_OVERLAYS = [];
+      }
+    }
+
+    function drawCalculatedHeatmapArea(minLat, maxLat, minLng, maxLng, pointCount, totalUsers) {
+      if (!map) return;
+      clearCalculatedHeatmapAreas();
+
+      // Marco perimetral cian neón con esquinas nítidas
+      const rectPoly = new google.maps.Polyline({
+        path: [
+          { lat: minLat, lng: minLng },
+          { lat: maxLat, lng: minLng },
+          { lat: maxLat, lng: maxLng },
+          { lat: minLat, lng: maxLng },
+          { lat: minLat, lng: minLng }
+        ],
+        strokeColor: '#06b6d4',
+        strokeOpacity: 0.95,
+        strokeWeight: 2.2,
+        map: map,
+        zIndex: 55,
+        clickable: false
+      });
+
+      const fillPoly = new google.maps.Polygon({
+        paths: [
+          { lat: minLat, lng: minLng },
+          { lat: maxLat, lng: minLng },
+          { lat: maxLat, lng: maxLng },
+          { lat: minLat, lng: maxLng }
+        ],
+        strokeColor: 'transparent',
+        strokeWeight: 0,
+        fillColor: '#06b6d4',
+        fillOpacity: 0.04,
+        map: map,
+        zIndex: 54,
+        clickable: false
+      });
+
+      window.HEATMAP_CALCULATED_OVERLAYS.push(rectPoly, fillPoly);
+    }
+
     function changeHeatmapLayer(layerType) {
       if (HEATMAP_PROGRESSIVE_TIMER) clearTimeout(HEATMAP_PROGRESSIVE_TIMER);
       currentHeatmapLayer = layerType;
@@ -9719,6 +9811,7 @@
       const srcBadge = document.getElementById('heatmap-data-source-badge');
 
       if (layerType === 'none') {
+        clearCalculatedHeatmapAreas();
         if (realBtn) realBtn.style.display = 'none';
         if (realPill) realPill.style.display = 'none';
         if (banner) banner.style.display = 'none';

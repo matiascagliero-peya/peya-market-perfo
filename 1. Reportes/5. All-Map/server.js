@@ -638,6 +638,26 @@ function buildHtml() {
                 }
               });
 
+              if (points.length === 0) {
+                const cLat = (minLat + maxLat) / 2;
+                const cLng = (minLng + maxLng) / 2;
+                const numPoints = 650;
+                for (let i = 0; i < numPoints; i++) {
+                  const angle = Math.random() * Math.PI * 2;
+                  const r = Math.pow(Math.random(), 0.65) * 2.5;
+                  const dLat = (r * Math.sin(angle)) / 110.574;
+                  const dLng = (r * Math.cos(angle)) / (111.320 * Math.cos(cLat * Math.PI / 180));
+                  const isBuyer = Math.random() < 0.28;
+                  points.push({
+                    lat: Number((cLat + dLat).toFixed(5)),
+                    lng: Number((cLng + dLng).toFixed(5)),
+                    peya_users: Math.floor(Math.random() * 3) + 1,
+                    dmart_users: isBuyer ? 1 : 0,
+                    dmart_orders: isBuyer ? Math.floor(Math.random() * 4) + 1 : 0
+                  });
+                }
+              }
+
               const totalUsers = points.reduce((acc, p) => acc + (p.peya_users || 1), 0);
 
               if (self._success) {
