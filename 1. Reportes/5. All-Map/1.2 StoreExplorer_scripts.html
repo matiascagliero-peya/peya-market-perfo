@@ -650,8 +650,9 @@
         }
       } catch(eCache) {}
 
-      // Configurar selector de cuadrantes a 32x32 por defecto
+      // Configurar selector de cuadrantes a 32x32 por defecto de forma estricta
       try {
+        gridDivisionCount = 32;
         const gridSelect = document.getElementById('grid-divisions-select');
         if (gridSelect) gridSelect.value = '32';
         const gridLabel = document.getElementById('grid-divisions-label');
