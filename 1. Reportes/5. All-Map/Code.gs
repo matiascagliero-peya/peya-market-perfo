@@ -911,9 +911,20 @@ function getStoreExplorerInitialData(forceRefresh) {
   const defaultMonth = (closedMonths.length > 0) ? closedMonths[0].month_date : (months[0] && months[0].month_date) || '2026-09-01';
   const whsMap = new Map();
 
+  // Cruzar con 2. WHS orders para obtener los datos reales de usuarios, penetración y órdenes de cada tienda
+  const allOrdersRecords = fetchWhsOrdersFromSheetsApi();
+  const ordersByWhsMap = new Map();
+  if (Array.isArray(allOrdersRecords)) {
+    allOrdersRecords.filter(o => o.month_date === defaultMonth).forEach(o => {
+      ordersByWhsMap.set(String(o.warehouse_id).trim(), o);
+    });
+  }
+
   sheetRecords.filter(r => r.month_date === defaultMonth).forEach(w => {
     if (w.warehouse_id && w.lat !== null && w.lng !== null) {
       const isActiveInMonth = Boolean(w.is_active !== false);
+      const ordInfo = ordersByWhsMap.get(String(w.warehouse_id).trim()) || {};
+
       whsMap.set(w.warehouse_id, {
         warehouse_id: w.warehouse_id,
         warehouse_name: w.warehouse_name,
@@ -924,15 +935,19 @@ function getStoreExplorerInitialData(forceRefresh) {
         neighborhood: w.neighborhood,
         lat: w.lat,
         lng: w.lng,
-        penetration_pct: 0,
-        orders: w.monthly_orders || 0,
+        penetration_pct: ordInfo.penetration_pct || 0,
+        orders: ordInfo.total_orders || w.monthly_orders || 0,
         is_active: isActiveInMonth,
         total_enabled_partners: w.total_enabled_partners || 1,
         active_partners_in_month: w.active_partners_in_month || 0,
-        users: w.peya_users || 0,
-        peya_users: w.peya_users || 0,
-        covered_maus: w.covered_maus || 0,
-        dmart_users: w.dmart_users || 0,
+        users: ordInfo.peya_users || ordInfo.covered_maus || w.peya_users || 0,
+        peya_users: ordInfo.peya_users || ordInfo.covered_maus || w.peya_users || 0,
+        covered_maus: ordInfo.covered_maus || ordInfo.peya_users || w.covered_maus || 0,
+        dmart_users: ordInfo.dmart_users || w.dmart_users || 0,
+        in_zone_users: ordInfo.in_zone_users || 0,
+        out_zone_users: ordInfo.out_zone_users || 0,
+        in_zone_orders: ordInfo.in_zone_orders || 0,
+        out_zone_orders: ordInfo.out_zone_orders || 0,
         coverage_area_km2: w.coverage_area_km2,
         main_partner_name: w.main_partner_name,
         all_partners_display: w.all_partners_display,

@@ -261,6 +261,30 @@ const MOCK_WAREHOUSES = [
     aov: 21.2,
     avg_delivery_time_min: 20.4,
     all_partners_display: 'PedidosYa Market [ID: 5503 - Principal] | Green Market (Frescos)'
+  },
+  {
+    warehouse_id: 'b9718b28-e5f0-40bb-b6ce-a7ff139a67b2',
+    warehouse_name: 'BO 6 Sur',
+    country: 'Bolivia',
+    country_code: 'BO',
+    city: 'Santa Cruz',
+    neighborhood: 'Zona Sur',
+    lat: -17.8072,
+    lng: -63.2027,
+    orders: 30390,
+    peya_users: 112821,
+    covered_maus: 112821,
+    dmart_users: 13924,
+    in_zone_users: 12288,
+    out_zone_users: 1636,
+    in_zone_orders: 27992,
+    out_zone_orders: 2398,
+    penetration_pct: 10.89,
+    is_active: true,
+    coverage_area_km2: 226.86,
+    aov: 14.5,
+    avg_delivery_time_min: 22.8,
+    all_partners_display: 'PedidosYa Market - Sur [ID: 201598 - Principal]'
   }
 ];
 
@@ -276,9 +300,9 @@ const PRELOADED_POLYGONS = MOCK_WAREHOUSES.map(w => ({
 
 const INITIAL_DATA_PAYLOAD = {
   warehouses: MOCK_WAREHOUSES,
-  countries: ['Argentina', 'Panamá'],
-  cities: ['Buenos Aires', 'La Chorrera'],
-  neighborhoods: ['Martínez', 'Recoleta', 'Palermo Soho', 'Belgrano', 'Microcentro', 'Caballito Norte', 'Villa Crespo', 'San Isidro', 'Núñez', 'Almagro', 'Barrio Balboa', 'Guadalupe', 'Costa Verde'],
+  countries: ['Argentina', 'Panamá', 'Bolivia'],
+  cities: ['Buenos Aires', 'La Chorrera', 'Santa Cruz'],
+  neighborhoods: ['Martínez', 'Recoleta', 'Palermo Soho', 'Belgrano', 'Microcentro', 'Caballito Norte', 'Villa Crespo', 'San Isidro', 'Núñez', 'Almagro', 'Barrio Balboa', 'Guadalupe', 'Costa Verde', 'Zona Sur'],
   months: [
     { month_date: '2026-10-01', month_label: 'Octubre 2026' },
     { month_date: '2026-09-01', month_label: 'Septiembre 2026' },

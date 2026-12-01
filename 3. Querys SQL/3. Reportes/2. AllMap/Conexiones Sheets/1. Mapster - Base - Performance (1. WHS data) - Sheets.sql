@@ -231,11 +231,15 @@ SELECT
   COALESCE(sku.uf_orders, 0)                                                    AS uf_orders,
   ROUND(SAFE_DIVIDE(COALESCE(sku.uf_orders, 0), NULLIF(oa.total_orders, 0)) * 100, 2) AS uf_orders_share_pct,
 
-  -- 2. Usuarios
+  -- 2. Usuarios & Residencia
   COALESCE(pu.peya_users, 0)                                                    AS peya_users,
   oa.dmart_users,
   ROUND(SAFE_DIVIDE(oa.dmart_users, NULLIF(COALESCE(pu.peya_users, 0), 0)) * 100, 2) AS penetration_pct,
   ROUND(SAFE_DIVIDE(oa.total_orders, NULLIF(oa.dmart_users, 0)), 2)             AS monthly_frequency,
+  CAST(NULL AS INT64)                                                           AS in_zone_users,
+  CAST(NULL AS INT64)                                                           AS out_zone_users,
+  CAST(NULL AS INT64)                                                           AS in_zone_orders,
+  CAST(NULL AS INT64)                                                           AS out_zone_orders,
   0                                                                             AS uf_users,
   0.0                                                                           AS uf_users_penetration_pct,
   0                                                                             AS core_users,

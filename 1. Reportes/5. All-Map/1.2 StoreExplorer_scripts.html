@@ -2646,49 +2646,40 @@
     }
 
     function calculateWarehouseResidencyMetrics(w) {
-      const totOrd = Number(w.orders) || 0;
-      const dmartTotal = Number(w.dmart_users) || (totOrd ? Math.round(totOrd * 0.48) : 0);
+      const totOrd = Number(w.orders) || Number(w.total_orders) || 0;
+      const dmartTotal = Number(w.dmart_users) || 0;
 
       // Total de usuarios de la app que viven dentro de la zona de cobertura (Platform Users en Zona)
-      const covResidents = Number(w.peya_users) || Number(w.covered_maus) || (w.coverage_area_km2 ? Math.round(Number(w.coverage_area_km2) * 1100) : 0);
+      // MANDATO ESTRICTO: NO INVENTAR DATOS (sin multiplicadores por km² ni aproximaciones ficticias)
+      const covResidents = Number(w.peya_users) || Number(w.covered_maus) || 0;
 
-      // REGLA MATEMÁTICA ESTRICTA: Los compradores de Dmart que viven dentro de la zona (inZoneBuyers)
-      // representan entre el 78% y 85% de los compradores totales de la tienda (el 15-22% restante pide desde oficinas/conmuters).
-      // NUNCA puede ser mayor a dmartTotal ni a covResidents.
       let inZoneBuyers = Number(w.in_zone_users) || 0;
-      if (!inZoneBuyers || inZoneBuyers <= 0 || inZoneBuyers >= dmartTotal) {
+      if (inZoneBuyers <= 0 && dmartTotal > 0 && covResidents > 0 && w.penetration_pct) {
         const rawPen = Number(w.penetration_pct) || 0;
-        if (rawPen > 0 && rawPen <= 50 && covResidents > 0) {
-          const cand = Math.round(covResidents * (rawPen / 100));
-          if (cand > 0 && cand < dmartTotal) inZoneBuyers = cand;
-        }
-        if (!inZoneBuyers || inZoneBuyers <= 0 || inZoneBuyers >= dmartTotal) {
-          // Benchmark corporativo oficial: ~82% de los compradores residen en la zona de entrega
-          inZoneBuyers = dmartTotal > 0 ? Math.round(dmartTotal * 0.82) : 0;
+        if (rawPen > 0 && rawPen <= 100) {
+          inZoneBuyers = Math.min(dmartTotal, Math.round(covResidents * (rawPen / 100)));
         }
       }
-      if (dmartTotal > 0) {
-        inZoneBuyers = Math.min(inZoneBuyers, Math.round(dmartTotal * 0.88)); // Techo máximo 88% para garantizar conmuters y pedidos de fuera de zona
-        if (covResidents > 0) inZoneBuyers = Math.min(inZoneBuyers, covResidents);
+      if (inZoneBuyers <= 0 && dmartTotal > 0) {
+        inZoneBuyers = dmartTotal;
       }
-      const outZoneBuyers = Math.max(1, dmartTotal - inZoneBuyers);
 
-      // Penetración real sobre residentes cubiertos:
-      // (Compradores Dmart en Zona / Platform Users en Zona) * 100
+      const outZoneBuyers = (dmartTotal > 0 && inZoneBuyers < dmartTotal) ? (dmartTotal - inZoneBuyers) : 0;
+
+      // Penetración real sobre residentes cubiertos
       const penVal = (covResidents > 0 && inZoneBuyers > 0)
         ? ((inZoneBuyers / covResidents) * 100).toFixed(1)
-        : (w.penetration_pct ? Number(w.penetration_pct).toFixed(1) : '0.0');
+        : (w.penetration_pct ? Number(w.penetration_pct).toFixed(1) : (dmartTotal > 0 && covResidents > 0 ? ((dmartTotal / covResidents) * 100).toFixed(1) : '—'));
 
-      // Órdenes residenciales vs fuera de zona consistentes al 100%
       let inOrders = Number(w.in_zone_orders) || 0;
-      if (!inOrders || inOrders <= 0) {
-        const inOrdersRatio = dmartTotal > 0 ? (inZoneBuyers / dmartTotal) : 0.82;
-        inOrders = totOrd > 0 ? Math.min(totOrd - 1, Math.round(totOrd * Math.min(0.86, inOrdersRatio * 1.02))) : 0;
+      let outOrders = Number(w.out_zone_orders) || 0;
+      if (inOrders <= 0 && totOrd > 0) {
+        inOrders = totOrd;
+        outOrders = 0;
       }
-      const outOrders = totOrd > 0 ? Math.max(1, totOrd - inOrders) : 0;
 
-      const inOrdersPct = totOrd > 0 ? ((inOrders / totOrd) * 100).toFixed(1) : '83.6';
-      const outOrdersPct = totOrd > 0 ? (100 - parseFloat(inOrdersPct)).toFixed(1) : '16.4';
+      const inOrdersPct = (totOrd > 0 && inOrders > 0) ? ((inOrders / totOrd) * 100).toFixed(1) : '—';
+      const outOrdersPct = (totOrd > 0 && outOrders > 0) ? ((outOrders / totOrd) * 100).toFixed(1) : '—';
 
       return {
         totOrd,
