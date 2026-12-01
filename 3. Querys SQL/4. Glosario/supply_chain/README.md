@@ -11,10 +11,10 @@
 | Nº | Métrica | Bloque Temático | Fórmulas Clave | Tableros Principales | Archivo SQL | Estado |
 |:--:|:--------|:----------------|:---------------|:---------------------|:-----------:|:------:|
 | **01** | **WIS %** | Disponibilidad | `SUM(forecast * avail_horario) / SUM(forecast)` | OKRs Monthly, Loss Tree, SC Scorecard | `01. WIS.sql` | **Completo** |
-| **02** | **WIS UF %** | Disponibilidad | WIS acotado a Produce, Meat/Seafood y RTC | OKRs Monthly, Loss Tree, SC Scorecard | `02. WIS UF.sql` | *En proceso* |
-| **03** | **Supplier Fill Rate** | Cumplimiento | `Unidades Recibidas / Unidades Ordenadas` | SC Scorecard, Supplier Portal | `03. Supplier Fill Rate.sql` | Pendiente |
-| **04** | **W&D Fill Rate** | Cumplimiento | Transferencias Tiendas vs CDs (PTR / ST) | SC Scorecard, W&D Monitor | `04. W&D Fill Rate.sql` | Pendiente |
-| **05** | **InStock %** | Disponibilidad | `% SKUs activos con stock > buffer` | SC Scorecard, Daily Report | `05. InStock.sql` | Pendiente |
+| **02** | **WIS UF %** | Disponibilidad | WIS acotado a Produce, Meat/Seafood y RTC | OKRs Monthly, Loss Tree, SC Scorecard | `02. WIS UF.sql` | **Completo** |
+| **03** | **Supplier Fill Rate** | Cumplimiento | `SUM(rec_qty_capped) / SUM(ord_qty)` (77.94%) | SC Scorecard, Tablero Looker SC Fill Rate | `03. Supplier Fill Rate.sql` | **Completo** |
+| **04** | **W&D Fill Rate** | Cumplimiento | `SUM(st_received_qty) / SUM(st_requested_qty)` (85.3%) | SC Scorecard | `04. W&D Fill Rate.sql` | **Completo** |
+| **05** | **InStock %** | Disponibilidad | `AVG(availability_horario)` (80.7% Gral / 80.2% Produce / 79.1% Meat) | SC Scorecard, Dmarts Perf. Comercial | `05. InStock.sql` | **Completo** |
 | **06** | **DOH** | Salud Inventario | `Stock Total / Costo de Venta diario` | OKRs Monthly, SC Scorecard | `06. DOH.sql` | Pendiente |
 | **07** | **Active Stock Value SZM %** | Rotación | `Stock Slow + Zero Movers / Stock Activo` | OKRs Monthly, SC Scorecard, Nielsen | `07. Active Stock Value SZM.sql` | Pendiente |
 | **08** | **Inactive Stock Value %** | Rotación | `Stock Inactivo Tiendas+CDs / Total Inv` | OKRs Monthly, SC Scorecard, Nielsen | `08. Inactive Stock Value.sql` | Pendiente |

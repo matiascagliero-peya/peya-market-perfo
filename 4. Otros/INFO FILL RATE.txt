@@ -1,0 +1,347 @@
+INFO FILL RATE:
+
+En el tablero (https://datastudio.google.com/u/0/reporting/c9c4bcfc-54f9-474d-ad8e-14a50e96eb33/page/p_izl98xqh1d?pli=1) parte de la variable calcula por formula allí llamada FR% la cual tiene esta formula: 
+
+sum(received_qty)/sum(ordered_qty)
+
+Proveniente de esta tabla: `peya-delivery-and-support.automated_tables_reports.dmarts_sc_fill_rate`
+
+esa tabla a su vez tiene esta query de ingesta:
+
+CREATE OR REPLACE TABLE `peya-delivery-and-support.automated_tables_reports.dmarts_sc_fill_rate`
+CLUSTER BY mes AS
+
+WITH RECURSIVE 
+
+---------------------------------------------------------------------------------
+-- CTEs DE CONTEXTO BASE
+---------------------------------------------------------------------------------
+bienes_de_uso_skus AS (
+  SELECT DISTINCT sku_id, country_code
+  FROM `peya-argentina.automated_tables_reports.dmart_bienes_de_uso_latam`
+  WHERE bien_de_uso IS TRUE
+),
+
+id_finance AS (
+  SELECT DISTINCT country_code, suppliers.supplier_id, suppliers.supplier_finance_id
+  FROM `peya-data-origins-pro.cl_dmarts.products_suppliers`
+  LEFT JOIN UNNEST (suppliers) AS suppliers
+),
+
+mails_chile_arg AS (
+  SELECT DISTINCT CATMAN AS catman_ch_ar, mail_catman
+  FROM `peya-delivery-and-support.automated_tables_reports.mails_cl_ar`
+),
+
+historical_po_skus AS (
+  SELECT DISTINCT sku_id, warehouse_id 
+  FROM `peya-datamarts-pro.dm_dmarts.purchase_orders_sku_level`
+  WHERE po_creation_date >= CURRENT_DATE - 240
+),
+
+base AS (
+  SELECT
+    dates.forecast_date AS dia,
+    sp.*
+  FROM `peya-delivery-and-support.automated_tables_reports.reple_flag_supplier_portal` sp
+  CROSS JOIN (
+    SELECT DISTINCT forecast_date
+    FROM `peya-data-origins-pro.cl_dmarts.scs_demand_forecast_v2`
+    WHERE run_date >= CURRENT_DATE - 180 AND forecast_date BETWEEN CURRENT_DATE - 180 AND CURRENT_DATE
+  ) dates
+  LEFT JOIN historical_po_skus hp
+    ON sp.sku = hp.sku_id AND sp.warehouse_id = hp.warehouse_id
+  WHERE sp.status_final IN ('Activo directa', 'Activo centralizado')
+     OR hp.sku_id IS NOT NULL
+),
+
+weightables AS (
+  SELECT DISTINCT A.country_code, A.sku, A.product_name, A.is_weightable
+  FROM `peya-data-origins-pro.cl_dmarts.qc_catalog_products` AS A,
+    UNNEST (vendor_products) AS v
+  WHERE A.is_weightable IS TRUE AND is_chain_from_dmart IS TRUE AND v.is_dmart IS TRUE
+),
+
+---------------------------------------------------------------------------------
+-- LIMPIEZA Y CADENAS DE POs
+---------------------------------------------------------------------------------
+clean_pos AS (
+  SELECT *
+  FROM `peya-datamarts-pro.dm_dmarts.purchase_orders_sku_level`
+  WHERE po_creation_date >= CURRENT_DATE - 240
+  AND (
+      po_status NOT IN ('canceled', 'cancellation_requested')
+      OR cancel_reason IN (
+        "Supplier non fulfillment", 
+        "AUTO CANCELLED", 
+        "Stock not available", 
+        "PO rejected on site (Quality issue)"
+      )
+    )
+  AND NOT (po_status = 'confirmed' AND cancel_reason = 'AUTO CANCELLED')
+  QUALIFY ROW_NUMBER() OVER(
+    PARTITION BY country_code, warehouse_id, po_number, sku_id 
+    ORDER BY receiving_timestamp DESC, CASE WHEN po_status IN ('done', 'canceled', 'cancellation_requested') THEN 1 ELSE 0 END DESC
+  ) = 1
+),
+
+filtered_purchase_orders AS (
+  SELECT 
+    country_code, 
+    po_order_id, 
+    duplicated_from_po_reference, 
+    duplicate_reason,
+    CAST(supplier_id AS STRING) AS po_supplier_id,
+    supplier_name AS po_supplier_name
+  FROM `peya-data-origins-pro.cl_dmarts.purchase_orders`
+  WHERE created_localtime_at >= CURRENT_DATE() - 240
+  QUALIFY ROW_NUMBER() OVER(PARTITION BY country_code, po_order_id ORDER BY created_localtime_at DESC) = 1
+),
+
+po_discrepancies AS (
+  SELECT
+    po.po_order_id,
+    pp.sku_id,
+    SUM(CASE WHEN db.reason = 'MISSING' THEN db.batch_qty ELSE 0 END) AS qty_missing,
+    SUM(CASE WHEN db.reason = 'BARCODE_ISSUE' THEN db.batch_qty ELSE 0 END) AS qty_barcode_issue,
+    SUM(CASE WHEN db.reason = 'DAMAGED' THEN db.batch_qty ELSE 0 END) AS qty_damaged,
+    SUM(CASE WHEN db.reason = 'EXPIRY_ISSUE' THEN db.batch_qty ELSE 0 END) AS qty_expiry_issue,
+    SUM(CASE WHEN db.reason = 'PRICE_ISSUE' THEN db.batch_qty ELSE 0 END) AS qty_price_issue,
+    SUM(CASE WHEN db.reason = 'QUALITY_ISSUE' THEN db.batch_qty ELSE 0 END) AS qty_quality_issue,
+    SUM(CASE WHEN db.reason = 'SPACE_ISSUE' THEN db.batch_qty ELSE 0 END) AS qty_space_issue
+  FROM `peya-data-origins-pro.cl_dmarts.purchase_orders` AS po
+  LEFT JOIN UNNEST(products_purchased) AS pp
+  LEFT JOIN UNNEST(pp.receiving) AS r
+  LEFT JOIN UNNEST(r.discrepancy_batches) AS db
+  WHERE po.created_localtime_at >= CURRENT_DATE() - 240
+    AND db.is_active IS TRUE
+  GROUP BY 1, 2
+),
+
+po_chains AS (
+  SELECT country_code, po_order_id AS po_number, po_order_id AS root_po_number, duplicate_reason, 1 AS chain_level, CAST(po_order_id AS STRING) AS branch_path, po_supplier_id, po_supplier_name
+  FROM filtered_purchase_orders
+  WHERE duplicated_from_po_reference IS NULL OR duplicated_from_po_reference = '' OR duplicate_reason NOT IN ('Price Mismatch', 'Supplier Delivered Late (PO was auto cancelled)', 'Other Reasons')
+  UNION ALL
+  SELECT child.country_code, child.po_order_id AS po_number, parent.root_po_number, child.duplicate_reason, parent.chain_level + 1,
+    CASE WHEN parent.chain_level = 1 THEN child.po_order_id ELSE CONCAT(parent.branch_path, '-', child.po_order_id) END AS branch_path,
+    child.po_supplier_id, child.po_supplier_name
+  FROM filtered_purchase_orders child
+  JOIN po_chains parent 
+    ON child.duplicated_from_po_reference = parent.po_number AND child.country_code = parent.country_code
+  WHERE child.duplicate_reason IN ('Price Mismatch', 'Supplier Delivered Late (PO was auto cancelled)', 'Other Reasons')
+),
+
+leaf_nodes AS (
+  SELECT pc.*
+  FROM po_chains pc
+  LEFT JOIN filtered_purchase_orders child
+    ON pc.po_number = child.duplicated_from_po_reference AND pc.country_code = child.country_code
+    AND child.duplicate_reason IN ('Price Mismatch', 'Supplier Delivered Late (PO was auto cancelled)', 'Other Reasons')
+  WHERE child.po_order_id IS NULL 
+),
+
+chain_history_strings AS (
+  SELECT country_code, root_po_number,
+    CASE WHEN MAX(chain_level) = 1 THEN MAX(root_po_number) ELSE CONCAT(MAX(root_po_number), '(', STRING_AGG(branch_path, ', ' ORDER BY branch_path), ')') END AS po_chain_history
+  FROM leaf_nodes
+  GROUP BY 1, 2
+),
+
+raw_pos_enriched AS (
+  SELECT sku_lvl.*, chain.root_po_number AS po_chain_id, chain.duplicate_reason, chain.chain_level,
+    chain.po_supplier_id, chain.po_supplier_name, 
+    CASE 
+      WHEN chain.duplicate_reason = 'Supplier Delivered Late (PO was auto cancelled)' THEN 'Penalizar OTD'
+      WHEN chain.duplicate_reason in ('Price Mismatch', 'Other Reasons') THEN 'Perdonar OTD'
+      WHEN chain.duplicate_reason = 'Vendor Managed Inventory (VMI)' THEN 'VMI'
+      ELSE 'Regular'
+    END AS otd_category,
+    COALESCE(da.qty_missing, 0) AS qty_missing, COALESCE(da.qty_barcode_issue, 0) AS qty_barcode_issue,
+    COALESCE(da.qty_damaged, 0) AS qty_damaged, COALESCE(da.qty_expiry_issue, 0) AS qty_expiry_issue,
+    COALESCE(da.qty_price_issue, 0) AS qty_price_issue, COALESCE(da.qty_quality_issue, 0) AS qty_quality_issue,
+    COALESCE(da.qty_space_issue, 0) AS qty_space_issue
+  FROM clean_pos sku_lvl
+  JOIN po_chains chain 
+    ON sku_lvl.po_number = chain.po_number AND sku_lvl.country_code = chain.country_code
+  LEFT JOIN po_discrepancies da
+    ON sku_lvl.po_number = da.po_order_id AND sku_lvl.sku_id = da.sku_id
+),
+
+consolidated_pos AS (
+  SELECT 
+    r.country_code, r.warehouse_id, r.sku_id, r.po_chain_id,
+    MAX(CASE WHEN r.chain_level = 1 THEN r.po_supplier_id ELSE NULL END) AS supplier_id,
+    MAX(CASE WHEN r.chain_level = 1 THEN r.po_supplier_name ELSE NULL END) AS supplier_name,
+    MAX(CASE WHEN r.chain_level = 1 THEN r.ordered_qty ELSE 0 END) AS original_ordered_qty,
+    MAX(CASE WHEN r.chain_level = 1 THEN r.promised_timestamp ELSE NULL END) AS original_promised_timestamp,
+    SUM(COALESCE(r.received_qty, 0)) AS total_received_qty,
+    LEAST(SUM(COALESCE(r.received_qty, 0)), MAX(CASE WHEN r.chain_level = 1 THEN r.ordered_qty ELSE 0 END)) AS capped_received_qty,
+    GREATEST(SUM(COALESCE(r.received_qty, 0)) - MAX(CASE WHEN r.chain_level = 1 THEN r.ordered_qty ELSE 0 END), 0) AS exceeded_amount,
+    SUM(r.qty_missing) AS qty_missing, SUM(r.qty_barcode_issue) AS qty_barcode_issue, SUM(r.qty_damaged) AS qty_damaged,
+    SUM(r.qty_expiry_issue) AS qty_expiry_issue, SUM(r.qty_price_issue) AS qty_price_issue, SUM(r.qty_quality_issue) AS qty_quality_issue,
+    SUM(r.qty_space_issue) AS qty_space_issue,
+    ARRAY_AGG(r.receiving_timestamp IGNORE NULLS ORDER BY r.chain_level DESC, r.receiving_timestamp DESC LIMIT 1)[SAFE_OFFSET(0)] AS final_receiving_timestamp,
+    ARRAY_AGG(r.po_status ORDER BY r.chain_level DESC, r.receiving_timestamp DESC LIMIT 1)[SAFE_OFFSET(0)] AS final_po_status,
+    ARRAY_AGG(r.cancel_reason ORDER BY r.chain_level DESC, r.receiving_timestamp DESC LIMIT 1)[SAFE_OFFSET(0)] AS final_cancel_reason,
+    MAX(r.otd_category) AS chain_otd_category, hist.po_chain_history, 0 AS qty_peya_fault
+  FROM raw_pos_enriched r
+  LEFT JOIN chain_history_strings hist 
+    ON r.country_code = hist.country_code AND r.po_chain_id = hist.root_po_number
+  GROUP BY 1, 2, 3, 4, hist.po_chain_history
+),
+
+fill_rate_pos AS (
+  SELECT
+    DATE(COALESCE(po.final_receiving_timestamp, po.original_promised_timestamp)) AS dia,
+    po.country_code,
+    po.sku_id,
+    po.warehouse_id,
+    CAST(po.supplier_id AS STRING) AS supplier_id, 
+    MAX(po.supplier_name) AS supplier_name, 
+    
+    SUM(GREATEST(po.original_ordered_qty - po.qty_peya_fault, 0)) AS ordered_qty,
+    SUM(po.capped_received_qty) AS received_qty,
+    SUM(po.exceeded_amount) AS exceeded_amount,
+    SUM(po.qty_missing) AS qty_missing,
+    SUM(po.qty_barcode_issue) AS qty_barcode_issue,
+    SUM(po.qty_damaged) AS qty_damaged,
+    SUM(po.qty_expiry_issue) AS qty_expiry_issue,
+    SUM(po.qty_price_issue) AS qty_price_issue,
+    SUM(po.qty_quality_issue) AS qty_quality_issue,
+    SUM(po.qty_space_issue) AS qty_space_issue,
+    COUNT(DISTINCT CASE WHEN po.total_received_qty > 0 THEN po.po_chain_id ELSE NULL END) AS times_recieved,
+    COUNT(DISTINCT po.po_chain_id) AS times_ordered,
+    SUM(CASE WHEN po.chain_otd_category = 'Penalizar OTD' THEN 0 WHEN DATE(po.final_receiving_timestamp) <= DATE(po.original_promised_timestamp) THEN 1 ELSE 0 END) AS otd_successes,
+    COUNT(DISTINCT po.po_chain_id) AS otd_attempts,
+    STRING_AGG(DISTINCT po.po_chain_id, ", ") AS po_madres_list,
+    STRING_AGG(DISTINCT po.po_chain_history, " | ") AS po_chain_history_list 
+  FROM consolidated_pos po
+  LEFT JOIN bienes_de_uso_skus bu
+    ON po.sku_id = bu.sku_id AND po.country_code = bu.country_code
+  WHERE (po.final_po_status = "done" OR po.final_po_status IN ("canceled", "cancellation_requested")
+      AND po.final_cancel_reason IN ("Supplier non fulfillment", "AUTO CANCELLED", "Stock not available", "PO rejected on site (Quality issue)"))
+    AND NOT (po.country_code = 'ar' AND po.po_chain_id IN ('PO715236', 'PO715239', 'PO715238'))
+    AND bu.sku_id IS NULL 
+  GROUP BY 1, 2, 3, 4, 5
+),
+
+mails_suppliers AS (
+  SELECT country_code, id AS supplier_id, name AS supplier_name,
+    STRING_AGG(CASE WHEN role="CONTACT_ROLE_SUPPLY_CHAIN" THEN employees.contact.email ELSE NULL END,"; ") AS emails_supply,
+    STRING_AGG(CASE WHEN role!="CONTACT_ROLE_SUPPLY_CHAIN" THEN employees.contact.email ELSE NULL END,"; ") AS emails_resto
+  FROM `peya-data-origins-pro.cl_dmarts.supply_chain_suppliers`
+  LEFT JOIN UNNEST (employees) AS employees
+  GROUP BY 1,2,3
+),
+
+ultimo_ingreso_sku AS (
+  SELECT po.country_code, po.warehouse_id, po.sku_id AS sku, CAST(po.supplier_id AS STRING) AS supplier_id, MAX(DATE(po.final_receiving_timestamp)) AS fecha_ultimo_ingreso
+  FROM consolidated_pos po
+  LEFT JOIN bienes_de_uso_skus bu ON po.sku_id = bu.sku_id AND po.country_code = bu.country_code
+  WHERE IFNULL(po.total_received_qty, 0) > 0
+    AND (po.final_po_status = "done" OR po.final_po_status IN ("canceled", "cancellation_requested") AND po.final_cancel_reason IN ("Supplier non fulfillment", "AUTO CANCELLED", "Stock not available", "PO rejected on site (Quality issue)"))
+    AND bu.sku_id IS NULL
+  GROUP BY 1, 2, 3, 4
+),
+
+master_spine AS (
+  SELECT dia, country_code, sku, warehouse_id, CAST(original_supplier_id AS STRING) AS supplier_id, original_supplier_name AS supplier_name
+  FROM base
+  UNION DISTINCT
+  SELECT dia, country_code, sku_id AS sku, warehouse_id, CAST(supplier_id AS STRING) AS supplier_id, supplier_name
+  FROM fill_rate_pos
+)
+
+---------------------------------------------------------------------------------
+-- SELECT FINAL (NOMBRES DE COLUMNAS CONSERVADOS)
+---------------------------------------------------------------------------------
+SELECT
+  ms.dia,
+  DATE_TRUNC(ms.dia, WEEK(MONDAY)) AS week,
+  EXTRACT(MONTH FROM ms.dia) AS mes,
+  ms.country_code,
+  base.barcodes,
+  ms.sku,
+  base.name,
+  ms.warehouse_id,
+  base.warehouse_name,
+  ms.supplier_id,
+  COALESCE(ms.supplier_name, mails_suppliers.supplier_name, base.original_supplier_name) AS supplier_name,
+  IF(base.warehouse_is_dc IS TRUE, base.warehouse_name, base.dc_warehouse_name) AS dc_warehouse_name,
+  base.warehouse_is_dc,
+  base.warehouse_region,
+  base.level_one, base.level_two, base.level_three, base.level_four, base.level_five,
+  base.planner_detected,
+  base.status_final,
+  MAX(base.units_per_case) AS units_per_case,
+  base.trade_cost,
+  av.availability_horario AS wis,
+  av.sales_forecast_quantity AS weight_wis,
+  mails_suppliers.emails_supply,
+  CONCAT(base.planner_detected , ";", COALESCE(mail_interno, mail_catman)) AS mail_peya,
+  id_finance.supplier_finance_id,
+  (1 - av.availability_horario) * av.sales_forecast_quantity AS wis_lost_sales,
+  SUM(CASE WHEN lt.loss_tree_lvl1 = "Supplier Issues" THEN lost_sales ELSE 0 END) AS lost_sales_supplier_issues,
+  
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.received_qty / 1000, 0), COALESCE(fill_rate_pos.received_qty, 0)) AS received_qty,
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.ordered_qty / 1000, 0), COALESCE(fill_rate_pos.ordered_qty, 0)) AS ordered_qty,
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.exceeded_amount / 1000, 0), COALESCE(fill_rate_pos.exceeded_amount, 0)) AS exceeded_amount,
+  
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.qty_missing / 1000, 0), COALESCE(fill_rate_pos.qty_missing, 0)) AS qty_missing,
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.qty_barcode_issue / 1000, 0), COALESCE(fill_rate_pos.qty_barcode_issue, 0)) AS qty_barcode_issue,
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.qty_damaged / 1000, 0), COALESCE(fill_rate_pos.qty_damaged, 0)) AS qty_damaged,
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.qty_expiry_issue / 1000, 0), COALESCE(fill_rate_pos.qty_expiry_issue, 0)) AS qty_expiry_issue,
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.qty_price_issue / 1000, 0), COALESCE(fill_rate_pos.qty_price_issue, 0)) AS qty_price_issue,
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.qty_quality_issue / 1000, 0), COALESCE(fill_rate_pos.qty_quality_issue, 0)) AS qty_quality_issue,
+  IF(weightables.is_weightable IS TRUE, COALESCE(fill_rate_pos.qty_space_issue / 1000, 0), COALESCE(fill_rate_pos.qty_space_issue, 0)) AS qty_space_issue,
+
+  fecha_ultimo_ingreso,
+  MAX(times_recieved) AS times_recieved,
+  MAX(times_ordered) AS times_ordered,
+  MAX(fill_rate_pos.otd_successes) AS otd_successes,
+  MAX(fill_rate_pos.otd_attempts) AS otd_attempts,
+  MAX(fill_rate_pos.po_madres_list) AS po_madres,
+  MAX(fill_rate_pos.po_chain_history_list) AS po_historial_completo
+
+FROM master_spine ms
+LEFT JOIN base 
+  ON ms.dia = base.dia AND ms.sku = base.sku AND ms.warehouse_id = base.warehouse_id 
+LEFT JOIN fill_rate_pos 
+  ON ms.dia = fill_rate_pos.dia AND ms.sku = fill_rate_pos.sku_id AND ms.warehouse_id = fill_rate_pos.warehouse_id AND ms.supplier_id = fill_rate_pos.supplier_id
+LEFT JOIN `peya-datamarts-pro.dm_dmarts.availability_data` av
+  ON av.sku = ms.sku AND av.warehouse_id = ms.warehouse_id AND ms.dia = av.period_day AND period_day <= CURRENT_DATE - 1
+LEFT JOIN ultimo_ingreso_sku
+  ON ultimo_ingreso_sku.sku = ms.sku AND ultimo_ingreso_sku.warehouse_id = ms.warehouse_id AND ultimo_ingreso_sku.supplier_id = ms.supplier_id AND ultimo_ingreso_sku.country_code = ms.country_code
+
+-- CORRECCIÓN CLAVE: El filtro de Loss Tree se movió al ON clause para no eliminar los POs recibidos
+LEFT JOIN `peya-delivery-and-support.automated_tables_reports.dmarts_loss_tree` lt
+  ON lt.sku = ms.sku AND ms.dia = lt.date AND COALESCE(lt.dc_warehouse_id, lt.warehouse_id) = ms.warehouse_id AND lt.filter_looker = "Filter"
+
+LEFT JOIN `peya-delivery-and-support.automated_tables_reports.mails_comerciales_planners` sc
+  ON ms.country_code = sc.country_code
+LEFT JOIN id_finance
+  ON ms.country_code = id_finance.country_code AND ms.supplier_id = CAST(id_finance.supplier_id AS STRING)
+LEFT JOIN `peya-delivery-and-support.automated_tables_reports.nomina_proveedores_latam` np
+  ON id_finance.supplier_finance_id = np.id_sap AND PAIS IN ('ARGENTINA', 'CHILE', 'DOMINICANA')
+LEFT JOIN mails_chile_arg
+  ON np.CATMAN = mails_chile_arg.catman_ch_ar
+LEFT JOIN mails_suppliers
+  ON ms.country_code = mails_suppliers.country_code AND ms.supplier_id = CAST(mails_suppliers.supplier_id AS STRING)
+LEFT JOIN weightables
+  ON ms.sku = weightables.sku AND ms.country_code = weightables.country_code
+WHERE (av.period_day >= CURRENT_DATE - 180 OR av.period_day IS NULL)
+  AND ms.dia BETWEEN DATE_TRUNC(CURRENT_DATE - 180, WEEK(MONDAY)) AND CURRENT_DATE - 1
+  AND COALESCE(base.original_supplier_name, 'Unknown Historical Supplier') NOT IN ('Repartos Ya SA', 'Pista Falsa', 'Pista Falsa Comercial', 'PISTA FALSA', 'Pista Falsa (Fake Supplier)')
+GROUP BY ALL;
+
+
+
+(Nota de autor -ivo- si necesitas la query de ingesta de alguna tabla que use -las que son automated- me avisas y la buscamos entiendo que también llaman en el medio a supplier portal una automated esa es la versión vieja que sigue vigente pero ya existe una oficial llamada peya-bi-tools-pro.il_qcommerce.supplier_portal y otra histórica llamada peya-bi-tools-pro.il_qcommerce.supplier_portal_historical, son casi idénticas a la automated asi que no debería algún cambio muy grande pero revísalo si queres)
+
+Nota 2: En el tablero en la parte de filtro a seleccionar hay una nota que dice en letras grandes:
+"<font face="Quicksand" style="font-size: 18px;"><i style=""><b style=""><u style="">Datos a tener en cuenta del tablero</u></b></i></font><div><font face="Quicksand" style="font-size: 18px;"><i><br></i></font><div><font face="Quicksand" style="font-size: 18px;"><i style="">- Al momento de calcular el Fill Rate se consideran:</i></font></div><div><div><font face="Quicksand" style="font-size: 18px;"><i>PO's status = done &amp; PO's canceladas x los siguientes reason:</i></font></div><div><font face="Quicksand" style="font-size: 18px;"><i><br></i></font></div><div><font face="Quicksand" style="font-size: 18px;"><i style="">"Supplier non fulfillment","AUTO CANCELLED", "Stock not available", "PO rejected on site (Quality issue)"</i></font></div></div></div>"
+
+Nota 3: No se como diferenciar entre supplier_fill_rate y w&d_fill_rate no se si estoy calculando uno u otro aca, o cual es el que veo en el tablero, casi seguro que es supplier pues uno de los filtros es proveedor
+
+Nota 4: al buscar la tabla que usa el tablero dmarts_sc_fill_rate, aparecieron 2 tablas mas que me llamaron la atención el nombre dmarts_sc_fill_rate_long y dmarts_sc_fill_rate_acido, no se donde se usan y en que varian y no veo sus queires de ingesta, quizás no vale la pena pero lo menciono

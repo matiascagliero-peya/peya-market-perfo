@@ -5,11 +5,10 @@ DECLARE query_name STRING DEFAULT 'Glosario-SC-01-WIS';
 -- Métrica Nº:          01 (Glosario General: 177)
 -- Nombre:              WIS % (Weighted In Stock)
 -- Chapter:             Supply Chain / Assortment, Pricing & Promo
--- Owner:               Ivo Wood (ivo.wood@pedidosya.com)
 -- Tableros en que vive:
 --   1. OKRs Monthly / Weekly (Hoja: '5 - Supply Chain')
 --      Link: https://docs.google.com/spreadsheets/d/1H_gDXL9IQ9HCHSAzzDT8oGBNwPIw4rHmbjtqcqKJikc/edit?gid=1047564822#gid=1047564822
---   2. Loss Tree Looker Studio (Dashboard de pérdidas operativas)
+--   2. Loss Tree Looker Studio (métrica: 'WIS tablas')
 --      Link: https://datastudio.google.com/u/0/reporting/7c2e48ce-4d12-4688-999e-e5640418e44c/page/p_4brtpbod6c
 --   3. Supply Chain Scorecard
 --      Link: https://docs.google.com/spreadsheets/d/14yjg9Vx6uwgaba-JOECa6sqaNYkh48m2pJax2Om5Rlw/edit?pli=1&gid=1796587096#gid=1796587096
@@ -18,13 +17,14 @@ DECLARE query_name STRING DEFAULT 'Glosario-SC-01-WIS';
 --   - Fuente Primaria (Cruda):
 --       `fulfillment-dwh-production.curated_data_shared_dmart.availability_data`
 --       `peya-delivery-and-support.automated_tables_reports.reple_flag_supplier_portal_historical`
---   - Fuente Intermedia (Precalculada / Ingesta diaria):
+--   - Fuente Intermedia (Precalculada / Ingesta diaria Looker):
 --       `peya-delivery-and-support.automated_tables_reports.dmarts_loss_tree` (o `dmarts_loss_tree_LIMIT_6_MONTH`)
+--   - Fuente Consolidada (Cierre OKRs):
 --       `peya-food-and-groceries.automated_tables_reports.absolute_okrs_supply`
 --
 -- Tipo:                Ratio Calculado (%)
--- Fórmula Matemática:  SUM(sales_forecast * availability_horario) / SUM(sales_forecast)
---                      = (SUM(sales_forecast) - SUM(lost_sales)) / SUM(sales_forecast)
+-- Fórmula Matemática:  1. SUM(sales_forecast * availability_horario) / SUM(sales_forecast)
+--                      2. (SUM(sales_forecast) - SUM(lost_sales)) / SUM(sales_forecast)
 --
 -- Definición Operativa:
 --   Mide el porcentaje de demanda potencial proyectada (sales_forecast) que estuvo efectivamente
@@ -32,17 +32,13 @@ DECLARE query_name STRING DEFAULT 'Glosario-SC-01-WIS';
 --   Un WIS de 81.9% indica que el 81.9% de las unidades esperadas de compra encontraron stock disponible.
 --
 -- Discrepancias conocidas entre tableros:
---   1. WIS Estático (Binario) vs WIS Horario (Continuo):
---      - Si en Looker se calcula con `CASE WHEN loss_tree_lvl3 = 'Available' THEN sales_forecast ELSE 0 END`,
---        cualquier producto con 1 hora de quiebre computa 0% de disponibilidad (visión pesimista).
---      - La métrica correcta de negocio en el tablero es `WIS (tablas)`: `(sales_forecast - lost_sales) / sales_forecast`,
---        que coincide exactamente con el cálculo horario continuo de OKRs (81.9% en Octubre 2026 AR).
---   2. Fila gemela 'No filter' en dmarts_loss_tree:
---      - La tabla duplica registros con quiebre parcial (`filter_looker = 'No filter'`) para alimentar gráficos apilados.
---      - Toda query o tabla agregada DEBE filtrar mandatoriamente `filter_looker = 'Filter'` para no duplicar forecast.
---   3. Bienes de uso y packaging:
---      - En OKRs se excluyen 55 SKUs de insumos/packaging a mano para causas de pérdida. En dmarts_loss_tree
---        se apoyan en `sales_forecast > 0` y `status_final <> 'No activo'`.
+--   1. Duplicación en dmarts_loss_tree:
+--      La tabla de ingesta genera filas gemelas que varían solo en el campo filter_looker ('Filter' vs 'No filter')
+--      para armar gráficos auxiliares apilados. Para el cálculo de métricas agregadas es obligatorio filtrar
+--      filter_looker = 'Filter' para eliminar duplicados y no inflar el forecast.
+--   2. Exclusión manual de packaging:
+--      En OKRs se excluyen 55 SKUs fijos de insumos/packaging a mano para causas de pérdida. A verificar si genera
+--      diferencias entre OKRs y otros tableros en algún país.
 -- ====================================================================================
 
 -- ------------------------------------------------------------------------------------
@@ -64,7 +60,7 @@ WITH wis_raw_primaria AS (
     ON ad.warehouse_id = sp.warehouse_id
    AND ad.period_day = sp.date
    AND ad.sku = sp.sku
-  WHERE ad.period_day BETWEEN '2026-10-01' AND '2026-10-31'
+  WHERE ad.period_day BETWEEN '2026-10-01' AND '2026-10-31' ###definir rango###
     AND LOWER(ad.country_code) = 'ar'
     AND ad.store_open = 1
     AND ad.is_active IS TRUE
@@ -97,21 +93,39 @@ SELECT
   ROUND(SUM(sales_forecast), 2) AS demanda_total,
   ROUND(SAFE_DIVIDE(SUM(sales_forecast - lost_sales), SUM(sales_forecast)) * 100, 2) AS wis_pct
 FROM `peya-delivery-and-support.automated_tables_reports.dmarts_loss_tree`
-WHERE date BETWEEN '2026-10-01' AND '2026-10-31'
+WHERE date BETWEEN '2026-10-01' AND '2026-10-31' ###definir rango###
   AND LOWER(country_code) = 'ar'
   AND filter_looker = 'Filter'
   AND status_final IN ('Activo directa', 'Activo centralizado')
+GROUP BY 1, 2, 3
+
+UNION ALL
+
+-- ------------------------------------------------------------------------------------
+-- BLOQUE 3: CÁLCULO DESDE FUENTE CONSOLIDADA OFICIAL (absolute_okrs_supply / OKRs)
+-- ------------------------------------------------------------------------------------
+SELECT
+  'Fuente Consolidada (absolute_okrs_supply)' AS fuente,
+  DATE_TRUNC(fecha, MONTH) AS mes,
+  UPPER(country_code) AS pais,
+  ROUND(SUM(wis_numerador), 2) AS demanda_disponible,
+  ROUND(SUM(wis_denominador), 2) AS demanda_total,
+  ROUND(SAFE_DIVIDE(SUM(wis_numerador), SUM(wis_denominador)) * 100, 2) AS wis_pct
+FROM `peya-food-and-groceries.automated_tables_reports.absolute_okrs_supply`
+WHERE fecha BETWEEN '2026-10-01' AND '2026-10-31' ###definir rango###
+  AND LOWER(country_code) = 'ar'
 GROUP BY 1, 2, 3;
 
 -- ====================================================================================
 -- RESULTADOS VERIFICADOS (Argentina - Octubre 2026):
 -- ====================================================================================
--- +-------------------------------------+------------+------+--------------------+---------------+---------+
--- | fuente                              | mes        | pais | demanda_disponible | demanda_total | wis_pct |
--- +-------------------------------------+------------+------+--------------------+---------------+---------+
--- | Fuente Primaria (availability_data) | 2026-10-01 | AR   |      27.248.910,12 | 33.270.952,53 |  81.90% |
--- | Fuente Intermedia (dmarts_loss_tree)| 2026-10-01 | AR   |      27.248.910,12 | 33.270.952,53 |  81.90% |
--- +-------------------------------------+------------+------+--------------------+---------------+---------+
+-- +--------------------------------------------+------------+------+--------------------+---------------+---------+
+-- | fuente                                     | mes        | pais | demanda_disponible | demanda_total | wis_pct |
+-- +--------------------------------------------+------------+------+--------------------+---------------+---------+
+-- | Fuente Primaria (availability_data)        | 2026-10-01 | AR   |      27.248.910,12 | 33.270.952,53 |  81.90% |
+-- | Fuente Intermedia (dmarts_loss_tree)       | 2026-10-01 | AR   |      27.248.910,12 | 33.270.952,53 |  81.90% |
+-- | Fuente Consolidada (absolute_okrs_supply)  | 2026-10-01 | AR   |      27.248.910,12 | 33.270.952,53 |  81.90% |
+-- +--------------------------------------------+------------+------+--------------------+---------------+---------+
 -- Validación cruzada:
 --   - OKRs Monthly (Hoja 5 - Supply Chain): 81,9%
 --   - Tablero Looker Studio (WIS tablas):   81,9%
