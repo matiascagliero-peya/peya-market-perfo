@@ -7523,14 +7523,10 @@
         left = screenW - cardW - pad;
       }
 
-      // 2. Vertical: BIEN PEGADO AL MOUSE (a solo 6px arriba del puntero)
-      let top = scaledY - cardH - (6 / zoomFactor);
-      // Si se cortaría por el borde superior de la pantalla, voltear hacia abajo (a 14px del cursor)
+      // 2. Vertical: SIEMPRE ARRIBA DEL MOUSE (MANDATO ESTRICTO: NUNCA ABAJO)
+      let top = scaledY - cardH - (10 / zoomFactor);
       if (top < pad) {
-        top = scaledY + (14 / zoomFactor);
-      }
-      if (top + cardH > screenH - pad) {
-        top = screenH - cardH - pad;
+        top = pad; // Si llega al techo de la pantalla, se apoya en el borde superior sin jamás descender debajo del mouse
       }
 
       card.style.left = `${left.toFixed(1)}px`;
