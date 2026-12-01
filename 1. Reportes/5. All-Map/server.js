@@ -204,6 +204,63 @@ const MOCK_WAREHOUSES = [
     coverage_area_km2: 12.8,
     aov: 16.3,
     avg_delivery_time_min: 19.5
+  },
+  {
+    warehouse_id: 'PA_5_Chorrera',
+    warehouse_name: 'PA 5 La Chorrera Centro',
+    country: 'Panamá',
+    country_code: 'PA',
+    city: 'La Chorrera',
+    neighborhood: 'Barrio Balboa',
+    lat: 8.8803,
+    lng: -79.7833,
+    orders: 4200,
+    peya_users: 24500,
+    dmart_users: 2150,
+    covered_maus: 21800,
+    is_active: true,
+    coverage_area_km2: 15.2,
+    aov: 19.8,
+    avg_delivery_time_min: 21.5,
+    all_partners_display: 'PedidosYa Market [ID: 5501 - Principal] | Drinks & Bebidas'
+  },
+  {
+    warehouse_id: 'PA_15_Chorrera_Norte',
+    warehouse_name: 'PA 15 La Chorrera Norte',
+    country: 'Panamá',
+    country_code: 'PA',
+    city: 'La Chorrera',
+    neighborhood: 'Guadalupe',
+    lat: 8.8950,
+    lng: -79.7700,
+    orders: 3850,
+    peya_users: 22100,
+    dmart_users: 1950,
+    covered_maus: 19800,
+    is_active: true,
+    coverage_area_km2: 13.8,
+    aov: 18.9,
+    avg_delivery_time_min: 22.0,
+    all_partners_display: 'PedidosYa Market [ID: 5502 - Principal] | Mascotas & Pets'
+  },
+  {
+    warehouse_id: 'PA_21_Costa_Verde',
+    warehouse_name: 'PA 21 Costa Verde Chorrera',
+    country: 'Panamá',
+    country_code: 'PA',
+    city: 'La Chorrera',
+    neighborhood: 'Costa Verde',
+    lat: 8.8720,
+    lng: -79.7990,
+    orders: 4600,
+    peya_users: 26800,
+    dmart_users: 2350,
+    covered_maus: 24200,
+    is_active: true,
+    coverage_area_km2: 16.5,
+    aov: 21.2,
+    avg_delivery_time_min: 20.4,
+    all_partners_display: 'PedidosYa Market [ID: 5503 - Principal] | Green Market (Frescos)'
   }
 ];
 
@@ -219,9 +276,9 @@ const PRELOADED_POLYGONS = MOCK_WAREHOUSES.map(w => ({
 
 const INITIAL_DATA_PAYLOAD = {
   warehouses: MOCK_WAREHOUSES,
-  countries: ['Argentina'],
-  cities: ['Buenos Aires'],
-  neighborhoods: ['Martínez', 'Recoleta', 'Palermo Soho', 'Belgrano', 'Microcentro', 'Caballito Norte', 'Villa Crespo', 'San Isidro', 'Núñez', 'Almagro'],
+  countries: ['Argentina', 'Panamá'],
+  cities: ['Buenos Aires', 'La Chorrera'],
+  neighborhoods: ['Martínez', 'Recoleta', 'Palermo Soho', 'Belgrano', 'Microcentro', 'Caballito Norte', 'Villa Crespo', 'San Isidro', 'Núñez', 'Almagro', 'Barrio Balboa', 'Guadalupe', 'Costa Verde'],
   months: [
     { month_date: '2026-10-01', month_label: 'Octubre 2026' },
     { month_date: '2026-09-01', month_label: 'Septiembre 2026' },

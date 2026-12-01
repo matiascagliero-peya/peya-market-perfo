@@ -791,40 +791,11 @@
 
       const visibleIdsSet = new Set(visibleStores.map(w => String(w.warehouse_id).trim()));
 
-      // 3. Mantener tiendas seleccionadas en la misma ciudad/área; solo remover si se desplaza lejos (> 60 km)
-      const toRemove = [];
-      selectedWarehouseIds.forEach(id => {
-        const w = allWarehouses.find(s => String(s.warehouse_id).trim() === id);
-        if (w) {
-          const center = map.getCenter();
-          const pos = getWarehousePosition(w);
-          if (center && pos && typeof getDistanceKm === 'function') {
-            const dist = getDistanceKm(center.lat(), center.lng(), pos.lat, pos.lng);
-            if (dist > 60) {
-              toRemove.push(id);
-            }
-          }
-        }
-      });
-      toRemove.forEach(id => {
-        selectedWarehouseIds.delete(id);
-        removePolygonsForWarehouse(id);
-      });
+      // 3. Guardar las tiendas recomendadas que caen en la vista actual (sin activarlas)
+      window.VIEWPORT_VISIBLE_STORE_IDS = visibleIdsSet;
 
-      // 4. Agregar y seleccionar automáticamente todas las tiendas que entraron en la vista visible
-      let selectionChanged = toRemove.length > 0;
-      visibleIdsSet.forEach(id => {
-        if (!selectedWarehouseIds.has(id)) {
-          selectedWarehouseIds.add(id);
-          selectionChanged = true;
-        }
-      });
-
+      // MANDATO: Recomendar los WHS en función de lo que está viendo en el mapa, pero SIN activarlos
       renderWarehouseCards();
-
-      if (selectionChanged) {
-        updateSelectionAndRefresh();
-      }
     }
 
     let persistViewDebounceTimer = null;
@@ -912,12 +883,12 @@
         }
       });
 
-    // Autocarga y autofiltrado en vivo al desplazar o hacer zoom en el mapa
+    // Autocarga y recomendaciones en vivo al desplazar o hacer zoom en el mapa
     map.addListener('idle', () => {
       persistCurrentMapView();
       if (viewportIdleTimer) clearTimeout(viewportIdleTimer);
       viewportIdleTimer = setTimeout(() => {
-        if (isViewportFilterActive) applyViewportAutoload();
+        applyViewportAutoload(); // Siempre recomienda tiendas visibles en pantalla (sin activarlas)
         if (typeof updateHeatmapMemoryStatusUI === 'function') {
           updateHeatmapMemoryStatusUI();
         }
@@ -2448,15 +2419,15 @@
     function getEnabledPartnerTypes(w) {
       const text = ((w && (w.all_partners_display || w.warehouse_name)) || '').toLowerCase();
       const enabled = [];
-      PARTNER_TYPE_DEFINITIONS.forEach(def => {
+      // MANDATO: Todos los almacenes del ecosistema son intrínsecamente PedidosYa Market
+      enabled.push(PARTNER_TYPE_DEFINITIONS[0]);
+
+      PARTNER_TYPE_DEFINITIONS.slice(1).forEach(def => {
         const isMatched = def.match.some(m => text.includes(m));
         if (isMatched) {
           enabled.push(def);
         }
       });
-      if (enabled.length === 0) {
-        enabled.push(PARTNER_TYPE_DEFINITIONS[0]);
-      }
       return enabled;
     }
 
@@ -4969,13 +4940,25 @@
       if (search) {
         // Si el usuario está buscando activamente por texto, mostrar TIENDAS ACTIVAS SIEMPRE PRIMERO
         storesToRender = filtered.sort((a, b) => {
+          const aId = String(a.warehouse_id).trim();
+          const bId = String(b.warehouse_id).trim();
+
+          const aSel = selectedWarehouseIds.has(aId) ? 1 : 0;
+          const bSel = selectedWarehouseIds.has(bId) ? 1 : 0;
+          if (bSel !== aSel) return bSel - aSel;
+
+          const aInView = (window.VIEWPORT_VISIBLE_STORE_IDS && window.VIEWPORT_VISIBLE_STORE_IDS.has(aId)) ? 1 : 0;
+          const bInView = (window.VIEWPORT_VISIBLE_STORE_IDS && window.VIEWPORT_VISIBLE_STORE_IDS.has(bId)) ? 1 : 0;
+          if (bInView !== aInView) return bInView - aInView;
+
           const aActive = isWarehouseActiveInMonth(a) ? 1 : 0;
           const bActive = isWarehouseActiveInMonth(b) ? 1 : 0;
           if (bActive !== aActive) return bActive - aActive;
+
           return Number(b.orders || 0) - Number(a.orders || 0);
         });
       } else {
-        // Si no hay búsqueda de texto activa, mostrar los seleccionados prioritariamente al inicio, y ACTIVAS SIEMPRE PRIMERO
+        // Si no hay búsqueda de texto activa: seleccionados primero, en vista recomendados segundo, activas tercero
         const selectedStores = allWarehouses.filter(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
         const storeMap = new Map();
         selectedStores.forEach(w => storeMap.set(String(w.warehouse_id).trim(), w));
@@ -4986,10 +4969,20 @@
           }
         });
         storesToRender = Array.from(storeMap.values()).sort((a, b) => {
-          const aSel = selectedWarehouseIds.has(String(a.warehouse_id).trim()) ? 1 : 0;
-          const bSel = selectedWarehouseIds.has(String(b.warehouse_id).trim()) ? 1 : 0;
+          const aId = String(a.warehouse_id).trim();
+          const bId = String(b.warehouse_id).trim();
+
+          // 1. Almacenes seleccionados van primero
+          const aSel = selectedWarehouseIds.has(aId) ? 1 : 0;
+          const bSel = selectedWarehouseIds.has(bId) ? 1 : 0;
           if (bSel !== aSel) return bSel - aSel;
 
+          // 2. Recomendados en la vista actual del mapa (sin activarlos)
+          const aInView = (window.VIEWPORT_VISIBLE_STORE_IDS && window.VIEWPORT_VISIBLE_STORE_IDS.has(aId)) ? 1 : 0;
+          const bInView = (window.VIEWPORT_VISIBLE_STORE_IDS && window.VIEWPORT_VISIBLE_STORE_IDS.has(bId)) ? 1 : 0;
+          if (bInView !== aInView) return bInView - aInView;
+
+          // 3. Tiendas activas siempre primero
           const aActive = isWarehouseActiveInMonth(a) ? 1 : 0;
           const bActive = isWarehouseActiveInMonth(b) ? 1 : 0;
           if (bActive !== aActive) return bActive - aActive;
@@ -5025,6 +5018,7 @@
       storesToRender.forEach(w => {
         const strId = String(w.warehouse_id).trim();
         const isSelected = selectedWarehouseIds.has(strId);
+        const isInView = Boolean(window.VIEWPORT_VISIBLE_STORE_IDS && window.VIEWPORT_VISIBLE_STORE_IDS.has(strId));
         const card = document.createElement('div');
         const isStoreActive = Boolean(w.is_active);
 
@@ -5055,6 +5049,7 @@
             </div>
             <div style="display:flex; align-items:center; gap:4px;">
               ${isSelected ? '<span style="display:inline-flex; align-items:center; justify-content:center; width:13px; height:13px; border-radius:50%; background:var(--brand-red); color:#fff; font-size:8.5px; font-weight:900;" title="Almacén seleccionado">✓</span>' : ''}
+              ${isInView && !isSelected ? '<span style="font-size:8px; font-weight:800; color:#0284c7; background:rgba(2,132,199,0.12); padding:1px 5px; border-radius:4px; border:1px solid rgba(2,132,199,0.25);" title="Recomendado: visible en tu encuadre actual">📍 En vista</span>' : ''}
               <div class="whs-card-badge" style="${isStoreActive ? 'background:#10b981; color:#ffffff;' : 'background:#64748b; color:#f8fafc;'}">
                 <span style="width:4px; height:4px; border-radius:50%; background:${isStoreActive ? '#ffffff' : '#cbd5e1'}; display:inline-block;"></span>
                 ${isStoreActive ? 'Activo' : 'Inactivo'}
@@ -6014,6 +6009,15 @@
       let strokeW = isPrimary ? 3.8 : 2.8; // Línea divisoria gruesa que bordea cada shape
       let fillOp = isPrimary ? 0.18 : colorDef.fillOp;
 
+      // CUANDO HAY VARIOS ALMACENES ACTIVOS JUNTOS: Diferenciar con colores armónicos y exclusivos por tienda
+      const activeIds = Array.from(selectedWarehouseIds);
+      const whIndex = activeIds.indexOf(pId);
+      if (isPrimary && whIndex >= 0 && activeIds.length > 1) {
+        const pal = MULTI_WAREHOUSE_PALETTE[whIndex % MULTI_WAREHOUSE_PALETTE.length];
+        strokeCol = pal.stroke;
+        fillCol = pal.fill;
+      }
+
       // A. FILTRO DE VERTICALES ACTIVO (Drinks, Pets, Pharmacy, Market, etc.)
       if (selectedPartnerFilter && selectedPartnerFilter !== 'ALL') {
         const partnersList = (pData.partners_detail && pData.partners_detail.length > 0)
@@ -6171,6 +6175,18 @@
     var boundaryAnimationTimer = null;
     var boundaryAnimOffset = 0;
 
+    // Paleta de alta distinción cromática para cuando hay varios almacenes activos simultáneos
+    var MULTI_WAREHOUSE_PALETTE = [
+      { stroke: '#ea044e', fill: '#ea044e', arrow: '#ff3366', name: 'Rojo PeYa' },
+      { stroke: '#0284c7', fill: '#0284c7', arrow: '#38bdf8', name: 'Azul Eléctrico' },
+      { stroke: '#10b981', fill: '#10b981', arrow: '#34d399', name: 'Verde Esmeralda' },
+      { stroke: '#8b5cf6', fill: '#8b5cf6', arrow: '#c084fc', name: 'Violeta / Púrpura' },
+      { stroke: '#f59e0b', fill: '#f59e0b', arrow: '#fbbf24', name: 'Ámbar / Oro' },
+      { stroke: '#ec4899', fill: '#ec4899', arrow: '#f472b6', name: 'Rosa Neón' },
+      { stroke: '#06b6d4', fill: '#06b6d4', arrow: '#22d3ee', name: 'Cian Neón' },
+      { stroke: '#f97316', fill: '#f97316', arrow: '#fb923c', name: 'Naranja Vivo' }
+    ];
+
     function brightenColorForBlackLine(hex) {
       if (!hex || hex === '#000000') return '#ff3366';
       const c = String(hex).toLowerCase().trim();
@@ -6275,9 +6291,14 @@
       const closedPath = normalizePathForCable(coords, polygon);
       if (!closedPath || closedPath.length < 3) return;
 
-      // Color de las flechas: tomar directamente el color del shape del almacén
+      // Color de las flechas: cuando hay múltiples almacenes activos juntos, asignar un color diferenciado a cada uno
       let actualArrowColor = shapeColor;
-      if (polygon && typeof polygon.get === 'function') {
+      const activeIds = Array.from(selectedWarehouseIds);
+      const whIndex = activeIds.indexOf(normId);
+      if (whIndex >= 0 && activeIds.length > 1) {
+        const pal = MULTI_WAREHOUSE_PALETTE[whIndex % MULTI_WAREHOUSE_PALETTE.length];
+        actualArrowColor = pal.arrow || pal.stroke;
+      } else if (polygon && typeof polygon.get === 'function') {
         const polyStroke = polygon.get('strokeColor');
         if (polyStroke) actualArrowColor = polyStroke;
       }
@@ -7087,10 +7108,16 @@
         drawGridOnMap();
       }
 
-      // 6. Asegurar que las líneas perimetrales (banda negra con flechas del color del shape) estén activas
+      // 6. Asegurar que las líneas perimetrales (banda negra con flechas del color del shape o paleta múltiple) estén activas
       activePolygonsMap.forEach((entry, normId) => {
         if (entry && (entry.polygon || entry.coords)) {
-          const sCol = (entry.polygon && entry.polygon.get && entry.polygon.get('strokeColor')) || '#ea044e';
+          let sCol = (entry.polygon && entry.polygon.get && entry.polygon.get('strokeColor')) || '#ea044e';
+          const activeIds = Array.from(selectedWarehouseIds);
+          const whIndex = activeIds.indexOf(normId);
+          if (whIndex >= 0 && activeIds.length > 1) {
+            const pal = MULTI_WAREHOUSE_PALETTE[whIndex % MULTI_WAREHOUSE_PALETTE.length];
+            sCol = pal.arrow || pal.stroke;
+          }
           createBoundaryCableForWarehouse(normId, entry.coords, sCol, entry.polygon);
         }
       });
