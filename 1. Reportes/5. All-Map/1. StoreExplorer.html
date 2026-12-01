@@ -364,11 +364,17 @@
           </select>
           <script>(function(){ try { var s = document.getElementById('grid-divisions-select'); if(s) s.value = '32'; var l = document.getElementById('grid-divisions-label'); if(l) l.textContent = '32×32 (1.024)'; } catch(e){} })();</script>
 
-          <!-- Botón On-Demand para calcular usuarios con BigQuery (con confirmación) -->
-          <button type="button" id="btn-calc-grid-users" class="btn-calc-grid" onclick="confirmAndCalculateGridUsers()">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-            <span>Calcular Usuarios (BQ)</span>
-          </button>
+          <!-- Botón On-Demand para calcular usuarios con BigQuery y Checkbox para ocultar números -->
+          <div style="display:flex; align-items:center; gap:5px; margin-top:3px;">
+            <button type="button" id="btn-calc-grid-users" class="btn-calc-grid" style="flex:1;" onclick="confirmAndCalculateGridUsers()">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+              <span>Calcular (BQ)</span>
+            </button>
+            <label style="display:inline-flex; align-items:center; gap:4px; font-size:9.5px; font-weight:700; color:var(--text-sheet-body); cursor:pointer; background:var(--bg-sheet-card); border:1px solid var(--border-sheet); border-radius:5px; padding:4px 6px; user-select:none; white-space:nowrap;" title="Ocultar números para ver solo el mapa de calor de los cuadrantes">
+              <input type="checkbox" id="chk-hide-grid-numbers" onchange="toggleGridNumbersVisibility(this.checked)" style="accent-color:var(--brand-red); cursor:pointer; width:12px; height:12px; margin:0;">
+              <span>Ocultar núm.</span>
+            </label>
+          </div>
         </div>
 
         <!-- Botón Directo: Zonas de Solapamiento -->
