@@ -3388,11 +3388,6 @@
         const found = allRingsData.find(r => matchStore(r, targetW) && matchRing(r.anillo || r.ringBase, ringLabel));
         if (found) return Object.assign({}, found, { isExact: true });
       }
-      if (targetW) {
-        const generated = generateFallbackRingsForStore(targetW);
-        const match = generated.find(r => matchRing(r.anillo || r.ringBase, ringLabel));
-        if (match) return Object.assign({}, match, { isHistoricalEstimate: true });
-      }
       return null;
     }
 
@@ -3475,22 +3470,13 @@
 
       let hasRingData = Boolean(ringData || ringUsersFromQuads > 0);
 
-      // Si no hay datos en allRingsData para esta tienda (ej. Martínez), recurrir a generateFallbackRingsForStore
-      if (!hasRingData) {
-        const fallbacks = generateFallbackRingsForStore(w);
-        ringData = fallbacks.find(r => matchRing(r.anillo || r.ringBase, ringLabel)) || null;
-        if (ringData) {
-          hasRingData = true;
-        }
-      }
-
       const ringUsers = ringUsersFromQuads > 0 ? ringUsersFromQuads : Number(ringData?.covered_maus || ringData?.peya_users || 0);
       const ringDmart = ringDmartFromQuads > 0 ? ringDmartFromQuads : Number(ringData?.dmart_maus_covered || ringData?.dmart_maus || 0);
       const ringOrders = ringOrdersFromQuads > 0 ? ringOrdersFromQuads : Number(ringData?.dmart_orders || ringData?.orders || 0);
       const ringPen = (hasRingData && ringUsers > 0) ? ((ringDmart / ringUsers) * 100).toFixed(1) : (ringData?.penetration_pct ? Number(ringData.penetration_pct).toFixed(1) : '—');
       const ringFreq = (ringDmart > 0 && ringOrders > 0) ? (ringOrders / ringDmart).toFixed(2) : (ringData?.frequency ? Number(ringData.frequency).toFixed(2) : '—');
-      const aov = ringData?.aov ? Number(ringData.aov).toFixed(1) : (w.aov ? Number(w.aov).toFixed(1) : '15.5');
-      const dt = (ringData?.avg_dt_min || ringData?.avg_dt) ? Number(ringData.avg_dt_min || ringData.avg_dt).toFixed(1) : (w.avg_delivery_time_min ? Number(w.avg_delivery_time_min).toFixed(1) : '22.0');
+      const aov = ringData?.aov ? Number(ringData.aov).toFixed(1) : (w.aov ? Number(w.aov).toFixed(1) : '—');
+      const dt = (ringData?.avg_dt_min || ringData?.avg_dt) ? Number(ringData.avg_dt_min || ringData.avg_dt).toFixed(1) : (w.avg_delivery_time_min ? Number(w.avg_delivery_time_min).toFixed(1) : '—');
 
       // ── DIVISIÓN 2 (MEDIA): EJE CARDINAL (NORTE / SUR / ESTE / OESTE) ──
       const cardinalKey = (sector && (sector.cardinalKey || sector.key)) || 'N';
@@ -3502,33 +3488,10 @@
         matchCardinal(r.sectorKey || r.cuadrante_key || r.cuadrante, cardinalKey, cardinalName)
       );
 
-      if (!cardinalRow) {
-        const fallbacks = generateFallbackRingsForStore(w);
-        cardinalRow = fallbacks.find(r => 
-          matchRing(r.anillo || r.ringBase, ringLabel) && 
-          matchCardinal(r.sectorKey || r.cuadrante_key || r.cuadrante, cardinalKey, cardinalName)
-        );
-      }
-
       let hasCardinalData = Boolean(cardinalRow && Number(cardinalRow.covered_maus || 0) > 0);
       let cardUsers = cardinalRow ? Number(cardinalRow.covered_maus || 0) : 0;
       let cardDmart = cardinalRow ? Number(cardinalRow.dmart_maus || cardinalRow.dmart_maus_covered || 0) : 0;
       let cardOrders = cardinalRow ? Number(cardinalRow.orders || cardinalRow.dmart_orders || 0) : 0;
-
-      // Si no vino precalculado o tiene 0 usuarios en un anillo que sí tiene usuarios globales, derivar por factor urbano
-      if ((!hasCardinalData || cardUsers === 0) && ringUsers > 0) {
-        const baseK = cardinalKey.charAt(0);
-        let dirFactor = 0.25;
-        if (baseK === 'N') dirFactor = 0.26;
-        else if (baseK === 'E') dirFactor = 0.31;
-        else if (baseK === 'O') dirFactor = 0.24;
-        else if (baseK === 'S') dirFactor = 0.19;
-
-        cardUsers = Math.max(1, Math.round(ringUsers * dirFactor));
-        cardDmart = Math.max(0, Math.round(ringDmart * dirFactor));
-        cardOrders = Math.max(0, Math.round(ringOrders * dirFactor));
-        hasCardinalData = true;
-      }
 
       const cardPen = (hasCardinalData && cardUsers > 0) ? ((cardDmart / cardUsers) * 100).toFixed(1) : '—';
       const cardFreq = (cardDmart > 0 && cardOrders > 0) ? (cardOrders / cardDmart).toFixed(2) : (cardinalRow?.frequency ? Number(cardinalRow.frequency).toFixed(2) : (ringFreq !== '—' ? ringFreq : '—'));
@@ -3568,10 +3531,9 @@
       }
 
       if (matchCount === 0 || subUsers === 0) {
-        const weight = (sector && sector.urbanWeight) ? sector.urbanWeight : 0.50;
-        subUsers = cardUsers > 0 ? Math.max(1, Math.round(cardUsers * weight)) : 0;
-        subDmart = cardDmart > 0 ? Math.max(0, Math.round(cardDmart * weight)) : 0;
-        subOrders = cardOrders > 0 ? Math.max(0, Math.round(cardOrders * weight)) : 0;
+        subUsers = (hasCardinalData && cardUsers > 0) ? Math.round(cardUsers / 2) : 0;
+        subDmart = (hasCardinalData && cardDmart > 0) ? Math.round(cardDmart / 2) : 0;
+        subOrders = (hasCardinalData && cardOrders > 0) ? Math.round(cardOrders / 2) : 0;
       }
 
       const subPen = (subUsers > 0 && subDmart > 0) ? ((subDmart / subUsers) * 100).toFixed(1) : (cardPen !== '—' ? cardPen : '—');
@@ -6601,28 +6563,30 @@
           }
 
           if (!hasPoints || matchCount === 0) {
-            const baseUsers = Number(baseRing ? (baseRing.covered_maus || baseRing.peya_users || 0) : 0);
-            const baseDmart = Number(baseRing ? (baseRing.dmart_maus_covered || baseRing.dmart_maus || 0) : 0);
-            const baseOrders = Number(baseRing ? (baseRing.dmart_orders || baseRing.orders || 0) : 0);
+            const directRow = (allRingsData || []).find(r =>
+              matchStore(r, w) &&
+              matchRing(r.anillo || r.ringBase, ringLabel) &&
+              matchCardinal(r.sectorKey || r.cuadrante_key || r.cuadrante, sec.cardinalKey || sec.key, sec.cardinalName || sec.name)
+            );
 
-            let dirWeight = 1.0;
-            if (sec.key === 'N') dirWeight = 1.25;
-            else if (sec.key === 'E') dirWeight = 1.10;
-            else if (sec.key === 'O') dirWeight = 0.90;
-            else if (sec.key === 'S') dirWeight = 0.75;
-
-            const normFactor = dirWeight / numSectors;
-            secUsers = Math.max(1, Math.round(baseUsers * normFactor));
-            secDmartUsers = Math.round(baseDmart * normFactor);
-            secOrders = Math.round(baseOrders * normFactor);
+            if (directRow) {
+              const rowUsers = Number(directRow.covered_maus || directRow.peya_users || 0);
+              const rowDmart = Number(directRow.dmart_maus || directRow.dmart_maus_covered || 0);
+              const rowOrders = Number(directRow.orders || directRow.dmart_orders || 0);
+              const isHalf = Boolean(sec.subKey || sec.key.length > 1);
+              const div = isHalf ? 2 : 1;
+              secUsers = Math.round(rowUsers / div);
+              secDmartUsers = Math.round(rowDmart / div);
+              secOrders = Math.round(rowOrders / div);
+            }
           }
 
-          const penPct = secUsers > 0 ? Number(((secDmartUsers / secUsers) * 100).toFixed(1)) : 0;
-          const aov = baseRing ? Number(baseRing.aov || 15.5) : 15.5;
+          const penPct = secUsers > 0 ? Number(((secDmartUsers / secUsers) * 100).toFixed(1)) : (baseRing && baseRing.penetration_pct ? Number(baseRing.penetration_pct) : 0);
+          const aov = baseRing ? Number(baseRing.aov || 0) : Number(w.aov || 0);
           const netSales = Math.round(secOrders * aov);
-          const avgDt = baseRing ? Number(baseRing.avg_dt_min || baseRing.avg_dt || 21.0) : 21.0;
-          const pctLate = baseRing ? Number(baseRing.pct_late || 8.5) : 8.5;
-          const freq = secDmartUsers > 0 ? Number((secOrders / secDmartUsers).toFixed(1)) : 2.1;
+          const avgDt = baseRing ? Number(baseRing.avg_dt_min || baseRing.avg_dt || 0) : Number(w.avg_delivery_time_min || 0);
+          const pctLate = baseRing ? Number(baseRing.pct_late || 0) : 0;
+          const freq = secDmartUsers > 0 ? Number((secOrders / secDmartUsers).toFixed(1)) : 0;
 
           resultRows.push({
             warehouse_id: whId,
@@ -12806,99 +12770,9 @@
     }
 
     function generateFallbackRingsForStore(w) {
-      if (!w) return [];
-      const totalPeya = Number(w.covered_maus || w.peya_users || 12000);
-      const totalDmart = Number(w.dmart_users || w.dmart_maus || 1800);
-      const totalOrders = Number(w.orders || w.dmart_orders || 4200);
-      const totalSales = Number(w.net_sales || 65000);
-      const aov = totalOrders > 0 ? Number((totalSales / totalOrders).toFixed(1)) : 15.5;
-      const baseDt = Number(w.avg_delivery_time_min || w.avg_dt_min || 22.0);
-
-      const ringDistribution = [
-        { label: '< 1 KM', order: 1, uShare: 0.32, dShare: 0.34, oShare: 0.36, dtOffset: -4.5 },
-        { label: '1-2 KM', order: 2, uShare: 0.28, dShare: 0.28, oShare: 0.29, dtOffset: -1.5 },
-        { label: '2-3 KM', order: 3, uShare: 0.20, dShare: 0.20, oShare: 0.19, dtOffset: 2.0 },
-        { label: '3-4 KM', order: 4, uShare: 0.11, dShare: 0.11, oShare: 0.10, dtOffset: 5.5 },
-        { label: '4-5 KM', order: 5, uShare: 0.05, dShare: 0.04, oShare: 0.04, dtOffset: 8.5 },
-        { label: '5-6.5 KM', order: 6, uShare: 0.03, dShare: 0.02, oShare: 0.015, dtOffset: 12.0 },
-        { label: '6.5-8 KM', order: 7, uShare: 0.01, dShare: 0.01, oShare: 0.005, dtOffset: 15.5 }
-      ];
-
-      const CARDINALS = [
-        { key: 'N', name: 'Norte', uFactor: 0.26, dFactor: 0.27, oFactor: 0.27, dtOff: -0.5 },
-        { key: 'E', name: 'Este',  uFactor: 0.31, dFactor: 0.32, oFactor: 0.32, dtOff: 0.2 },
-        { key: 'S', name: 'Sur',   uFactor: 0.24, dFactor: 0.23, oFactor: 0.23, dtOff: 0.5 },
-        { key: 'O', name: 'Oeste', uFactor: 0.19, dFactor: 0.18, oFactor: 0.18, dtOff: -0.2 }
-      ];
-
-      const rows = [];
-      ringDistribution.forEach(rd => {
-        const cMaus = Math.max(1, Math.round(totalPeya * rd.uShare));
-        const dMaus = Math.round(totalDmart * rd.dShare);
-        const ords = Math.round(totalOrders * rd.oShare);
-        const pen = cMaus > 0 ? Number(((dMaus / cMaus) * 100).toFixed(1)) : 0;
-        const dt = Math.max(12, Number((baseDt + rd.dtOffset).toFixed(1)));
-        const freq = dMaus > 0 ? Number((ords / dMaus).toFixed(2)) : 2.5;
-
-        // 1. Fila 360° global del anillo
-        rows.push({
-          warehouse_id: String(w.warehouse_id).trim(),
-          warehouse_name: w.warehouse_name,
-          anillo_order: rd.order,
-          anillo: rd.label,
-          ringBase: rd.label,
-          cuadrante: 'Todos',
-          cuadrante_key: 'ALL',
-          sectorKey: 'ALL',
-          covered_maus: cMaus,
-          peya_users: cMaus,
-          dmart_maus_covered: dMaus,
-          dmart_maus: dMaus,
-          orders: ords,
-          dmart_orders: ords,
-          penetration_pct: pen,
-          frequency: freq,
-          aov: aov,
-          avg_dt_min: dt,
-          avg_dt: dt,
-          isHistoricalEstimate: true
-        });
-
-        // 2. Filas individuales para cada una de las 4 partes cardinales (Norte, Este, Sur, Oeste)
-        CARDINALS.forEach(card => {
-          const cardPeya = Math.max(1, Math.round(cMaus * card.uFactor));
-          const cardDmart = Math.max(0, Math.round(dMaus * card.dFactor));
-          const cardOrds = Math.max(0, Math.round(ords * card.oFactor));
-          const cardPen = cardPeya > 0 ? Number(((cardDmart / cardPeya) * 100).toFixed(1)) : pen;
-          const cardFreq = cardDmart > 0 ? Number((cardOrds / cardDmart).toFixed(2)) : freq;
-          const cardDt = Math.max(12, Number((dt + card.dtOff).toFixed(1)));
-
-          rows.push({
-            warehouse_id: String(w.warehouse_id).trim(),
-            warehouse_name: w.warehouse_name,
-            anillo_order: rd.order,
-            anillo: rd.label,
-            ringBase: rd.label,
-            cuadrante: card.name,
-            cuadrante_key: card.key,
-            sectorKey: card.key,
-            covered_maus: cardPeya,
-            peya_users: cardPeya,
-            dmart_maus_covered: cardDmart,
-            dmart_maus: cardDmart,
-            orders: cardOrds,
-            dmart_orders: cardOrds,
-            penetration_pct: cardPen,
-            frequency: cardFreq,
-            aov: aov,
-            avg_dt_min: cardDt,
-            avg_dt: cardDt,
-            isHistoricalEstimate: true
-          });
-        });
-      });
-
-      return rows;
+      // MANDATO ESTRICTO: CERO DATOS INVENTADOS
+      // Si el almacén no cuenta con cálculo oficial de anillos en BigQuery / Sheets, retornar vacío sin fabricar cifras ficticias
+      return [];
     }
 
     function populateRingsStoreCombobox() {
