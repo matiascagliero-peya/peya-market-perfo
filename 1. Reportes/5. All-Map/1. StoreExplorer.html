@@ -1288,31 +1288,21 @@
     <span>Logs</span>
   </button>
 
-  <!-- ── MODAL PROFESIONAL: MONITOR DE RENDIMIENTO & LOGS DEL SISTEMA ── -->
-  <div id="perf-profiler-modal" class="perf-modal-backdrop" style="display:none;" onclick="if(event.target === this) closePerformanceProfiler()">
+  <!-- ── MONITOR DE RENDIMIENTO & LOGS DEL SISTEMA (VENTANA FLOTANTE NO BLOQUEANTE) ── -->
+  <div id="perf-profiler-modal" class="perf-modal-backdrop" style="display:none;">
     <div class="perf-modal-container">
-      <!-- Encabezado -->
+      <!-- Encabezado Compacto idéntico a live-debug-panel -->
       <div class="perf-modal-header">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <div style="width:32px; height:32px; border-radius:8px; background:rgba(6,182,212,0.14); border:1px solid rgba(6,182,212,0.35); display:flex; align-items:center; justify-content:center; color:#06b6d4;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-            </svg>
-          </div>
-          <div>
-            <div style="font-size:14px; font-weight:800; color:var(--text-sheet-title); letter-spacing:-0.2px;">
-              Monitor de Rendimiento & Auditoría en Vivo
-            </div>
-            <div style="font-size:10.5px; color:var(--text-sheet-muted); font-weight:500;">
-              Telemetría en tiempo real de operaciones, consultas BigQuery, Sheets API y benchmarks de render.
-            </div>
-          </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span style="width:7px; height:7px; border-radius:50%; background:#06b6d4; display:inline-block;"></span>
+          <span style="font-weight:700; color:#38bdf8; font-size:11px;">Rendimiento & Telemetría en Vivo</span>
+          <span style="font-size:8.5px; background:rgba(6,182,212,0.15); color:#22d3ee; border:1px solid rgba(6,182,212,0.3); padding:1px 5px; border-radius:3px; font-family:'JetBrains Mono',monospace;">Alt+L</span>
         </div>
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:9.5px; font-weight:700; color:#06b6d4; background:rgba(6,182,212,0.1); border:1px solid rgba(6,182,212,0.3); border-radius:20px; padding:2px 8px; font-family:'JetBrains Mono',monospace;">
-            Alt + L
-          </span>
-          <button type="button" onclick="closePerformanceProfiler()" style="background:transparent; border:none; color:var(--text-sheet-muted); font-size:20px; font-weight:700; cursor:pointer; line-height:1; padding:2px 6px;" title="Cerrar">&times;</button>
+        <div style="display:flex; align-items:center; gap:5px;">
+          <button type="button" class="perf-btn-action" onclick="copyPerformanceLogs()" title="Copiar logs al portapapeles">Copiar</button>
+          <button type="button" class="perf-btn-action" onclick="exportPerformanceLogsCsv()" title="Descargar como CSV">CSV</button>
+          <button type="button" class="perf-btn-action" onclick="clearPerformanceLogs()" title="Limpiar registros">Limpiar</button>
+          <button type="button" onclick="closePerformanceProfiler()" style="background:transparent; color:#94a3b8; border:none; padding:0 4px; font-size:15px; font-weight:700; cursor:pointer; line-height:1;" title="Cerrar">&times;</button>
         </div>
       </div>
 
