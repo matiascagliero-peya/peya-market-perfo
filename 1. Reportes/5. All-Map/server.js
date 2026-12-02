@@ -329,13 +329,57 @@ const INITIAL_DATA_PAYLOAD = {
   cities: ['Buenos Aires', 'La Chorrera', 'Santa Cruz'],
   neighborhoods: ['Martínez', 'Recoleta', 'Palermo Soho', 'Belgrano', 'Microcentro', 'Caballito Norte', 'Villa Crespo', 'San Isidro', 'Núñez', 'Almagro', 'Barrio Balboa', 'Guadalupe', 'Costa Verde', 'Zona Sur'],
   months: [
+    { month_date: '2026-11-01', month_label: 'Noviembre 2026' },
     { month_date: '2026-10-01', month_label: 'Octubre 2026' },
     { month_date: '2026-09-01', month_label: 'Septiembre 2026' },
     { month_date: '2026-08-01', month_label: 'Agosto 2026' }
   ],
-  defaultMonth: '2026-10-01',
+  defaultMonth: '2026-11-01',
   preloadedPolygons: PRELOADED_POLYGONS,
-  monthlyStatus: {}
+  monthlyStatus: {
+    '2026-11-01': {
+      'BO_1_Equipetrol': {
+        orders: 45235,
+        peya_users: 126308,
+        covered_maus: 126308,
+        dmart_users: 19033,
+        in_zone_users: 17200,
+        out_zone_users: 1833,
+        in_zone_orders: 42800,
+        out_zone_orders: 2435,
+        penetration_pct: 15.1,
+        is_active: true
+      }
+    },
+    '2026-10-01': {
+      'BO_1_Equipetrol': {
+        orders: 41747,
+        peya_users: 121731,
+        covered_maus: 121731,
+        dmart_users: 17016,
+        in_zone_users: 15400,
+        out_zone_users: 1616,
+        in_zone_orders: 39500,
+        out_zone_orders: 2247,
+        penetration_pct: 14.0,
+        is_active: true
+      }
+    },
+    '2026-09-01': {
+      'BO_1_Equipetrol': {
+        orders: 38400,
+        peya_users: 104138,
+        covered_maus: 104138,
+        dmart_users: 18938,
+        in_zone_users: 18938,
+        out_zone_users: 0,
+        in_zone_orders: 38400,
+        out_zone_orders: 0,
+        penetration_pct: 18.2,
+        is_active: true
+      }
+    }
+  }
 };
 
 function generateMockKpiMetrics(ids) {

@@ -845,16 +845,27 @@
       { warehouse_id: '8827443d-b915-4b80-8b1d-41c67f3da95d', warehouse_name: 'AR_521_Martinez_II', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', cuadrante: 'Oeste', cuadrante_key: 'O', covered_maus: 380, dmart_maus: 26, penetration_pct: 6.8, orders: 39, frequency: 1.50, net_sales: 710.0, avg_dt_min: 32.8 }
     ];
 
-    // Datos oficiales verificados de BigQuery para PedidosYa Market - Equipetrol (Santa Cruz de la Sierra, Bolivia - 2026-10)
-    const PRECALCULATED_EQUIPETROL_RINGS = [
-      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 1, anillo: '< 1 KM', ringBase: '< 1 KM', covered_maus: 19502, dmart_maus: 5230, penetration_pct: 26.8, orders: 14412, net_sales: 1458456, avg_dt_min: 18.3 },
-      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 2, anillo: '1-2 KM', ringBase: '1-2 KM', covered_maus: 25718, dmart_maus: 4565, penetration_pct: 17.8, orders: 10697, net_sales: 1016144, avg_dt_min: 22.4 },
-      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 3, anillo: '2-3 KM', ringBase: '2-3 KM', covered_maus: 29034, dmart_maus: 3410, penetration_pct: 11.7, orders: 6837, net_sales: 658389, avg_dt_min: 27.2 },
-      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 4, anillo: '3-4 KM', ringBase: '3-4 KM', covered_maus: 23546, dmart_maus: 2347, penetration_pct: 10.0, orders: 4751, net_sales: 512470, avg_dt_min: 32.2 },
-      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 5, anillo: '4-5 KM', ringBase: '4-5 KM', covered_maus: 15814, dmart_maus: 1460, penetration_pct: 9.2, orders: 2853, net_sales: 328053, avg_dt_min: 35.9 },
-      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 6, anillo: '5-6.5 KM', ringBase: '5-6.5 KM', covered_maus: 6704, dmart_maus: 473, penetration_pct: 7.1, orders: 862, net_sales: 87442, avg_dt_min: 38.2 },
-      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', covered_maus: 6383, dmart_maus: 304, penetration_pct: 4.8, orders: 495, net_sales: 48477, avg_dt_min: 42.1 },
-      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 8, anillo: '> 8 KM', ringBase: '> 8 KM', covered_maus: 18020, dmart_maus: 600, penetration_pct: 3.3, orders: 840, net_sales: 79683, avg_dt_min: 50.3 }
+    // Datos oficiales verificados de BigQuery para PedidosYa Market - Equipetrol (Santa Cruz de la Sierra, Bolivia)
+    const PRECALCULATED_EQUIPETROL_RINGS_2026_10 = [
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 1, anillo: '< 1 KM', ringBase: '< 1 KM', covered_maus: 19502, dmart_maus: 5230, penetration_pct: 26.8, orders: 14412, net_sales: 1458456, avg_dt_min: 18.3 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 2, anillo: '1-2 KM', ringBase: '1-2 KM', covered_maus: 25718, dmart_maus: 4565, penetration_pct: 17.8, orders: 10697, net_sales: 1016144, avg_dt_min: 22.4 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 3, anillo: '2-3 KM', ringBase: '2-3 KM', covered_maus: 29034, dmart_maus: 3410, penetration_pct: 11.7, orders: 6837, net_sales: 658389, avg_dt_min: 27.2 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 4, anillo: '3-4 KM', ringBase: '3-4 KM', covered_maus: 23546, dmart_maus: 2347, penetration_pct: 10.0, orders: 4751, net_sales: 512470, avg_dt_min: 32.2 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 5, anillo: '4-5 KM', ringBase: '4-5 KM', covered_maus: 15814, dmart_maus: 1460, penetration_pct: 9.2, orders: 2853, net_sales: 328053, avg_dt_min: 35.9 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 6, anillo: '5-6.5 KM', ringBase: '5-6.5 KM', covered_maus: 6704, dmart_maus: 473, penetration_pct: 7.1, orders: 862, net_sales: 87442, avg_dt_min: 38.2 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', covered_maus: 6383, dmart_maus: 304, penetration_pct: 4.8, orders: 495, net_sales: 48477, avg_dt_min: 42.1 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 8, anillo: '> 8 KM', ringBase: '> 8 KM', covered_maus: 18020, dmart_maus: 600, penetration_pct: 3.3, orders: 840, net_sales: 79683, avg_dt_min: 50.3 }
+    ];
+
+    const PRECALCULATED_EQUIPETROL_RINGS_2026_11 = [
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 1, anillo: '< 1 KM', ringBase: '< 1 KM', covered_maus: 20383, dmart_maus: 5531, penetration_pct: 27.1, orders: 15105, net_sales: 1541948, avg_dt_min: 21.8 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 2, anillo: '1-2 KM', ringBase: '1-2 KM', covered_maus: 26731, dmart_maus: 5014, penetration_pct: 18.8, orders: 11625, net_sales: 1109547, avg_dt_min: 26.0 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 3, anillo: '2-3 KM', ringBase: '2-3 KM', covered_maus: 30133, dmart_maus: 3811, penetration_pct: 12.6, orders: 7299, net_sales: 700054, avg_dt_min: 30.9 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 4, anillo: '3-4 KM', ringBase: '3-4 KM', covered_maus: 24638, dmart_maus: 2733, penetration_pct: 11.1, orders: 5395, net_sales: 570535, avg_dt_min: 35.0 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 5, anillo: '4-5 KM', ringBase: '4-5 KM', covered_maus: 16157, dmart_maus: 1650, penetration_pct: 10.2, orders: 3092, net_sales: 349599, avg_dt_min: 39.8 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 6, anillo: '5-6.5 KM', ringBase: '5-6.5 KM', covered_maus: 7062, dmart_maus: 565, penetration_pct: 8.0, orders: 1003, net_sales: 102392, avg_dt_min: 43.1 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', covered_maus: 6775, dmart_maus: 387, penetration_pct: 5.7, orders: 583, net_sales: 61500, avg_dt_min: 46.7 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 8, anillo: '> 8 KM', ringBase: '> 8 KM', covered_maus: 19293, dmart_maus: 822, penetration_pct: 4.3, orders: 1133, net_sales: 110611, avg_dt_min: 55.1 }
     ];
 
     // Matching tolerante de nombres y etiquetas de anillos (7 radios concéntricos)
@@ -919,9 +930,13 @@
           allRingsData = (allRingsData || []).filter(r => !matchStore(r, w)).concat(PRECALCULATED_MARTINEZ_RINGS);
         }
       } else if (cStore.includes('equipetrol')) {
+        const curM = document.getElementById('filter-month') ? document.getElementById('filter-month').value : '2026-11-01';
         const hasRings = (allRingsData || []).some(r => matchStore(r, w));
         if (!hasRings) {
-          allRingsData = (allRingsData || []).filter(r => !matchStore(r, w)).concat(PRECALCULATED_EQUIPETROL_RINGS);
+          const equipRings = (curM && curM.includes('2026-10'))
+            ? PRECALCULATED_EQUIPETROL_RINGS_2026_10
+            : PRECALCULATED_EQUIPETROL_RINGS_2026_11;
+          allRingsData = (allRingsData || []).filter(r => !matchStore(r, w)).concat(equipRings);
         }
       }
 
