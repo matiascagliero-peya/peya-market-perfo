@@ -805,7 +805,7 @@
         // D. Autocarga de shapes en el autofiltrado:
         // Activar automáticamente las tiendas del encuadre actual para dibujar sus shapes en el mapa
         selectedWarehouseIds.clear();
-        visibleStores.slice(0, 15).forEach(w => {
+        visibleStores.slice(0, 60).forEach(w => {
           selectedWarehouseIds.add(String(w.warehouse_id).trim());
         });
         manuallyDeselectedIds.clear();

@@ -565,6 +565,9 @@
             entry.polygon.setMap(null);
             google.maps.event.clearInstanceListeners(entry.polygon);
           }
+          if (typeof removeBoundaryCableForWarehouse === 'function') {
+            removeBoundaryCableForWarehouse(whId);
+          }
           multiDatePolygonsMap.delete(key);
         }
       });
@@ -579,6 +582,9 @@
           if (entry && entry.ghostPolygon) {
             entry.ghostPolygon.setMap(null);
             google.maps.event.clearInstanceListeners(entry.ghostPolygon);
+          }
+          if (typeof removeBoundaryCableForWarehouse === 'function') {
+            removeBoundaryCableForWarehouse(normId);
           }
           activePolygonsMap.delete(whId);
         }
