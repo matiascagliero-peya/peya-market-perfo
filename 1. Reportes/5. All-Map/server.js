@@ -491,6 +491,13 @@ const ALL_STORE_METRICS = generateMockKpiMetrics(MOCK_WAREHOUSES.map(w => w.ware
 const ALL_STORE_RINGS = generateMockRings(MOCK_WAREHOUSES.map(w => w.warehouse_id));
 
 function buildHtml() {
+  try {
+    const builder = require('./build_scripts.js');
+    builder.build();
+  } catch(e) {
+    console.error('[server.js] Error en build_scripts:', e.message);
+  }
+
   const htmlPath = path.join(DIR, '1. StoreExplorer.html');
   const stylesPath = path.join(DIR, '1.3 StoreExplorer_styles.html');
   const scriptsPath = path.join(DIR, '1.2 StoreExplorer_scripts.html');

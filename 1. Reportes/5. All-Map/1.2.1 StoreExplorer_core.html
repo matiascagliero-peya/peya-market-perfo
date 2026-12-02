@@ -1,0 +1,2555 @@
+<script>
+(function() {
+      try {
+        var c = document.getElementById('live-debug-content');
+        if (c) {
+          var d = document.createElement('div');
+          d.style.color = '#38bdf8';
+          d.textContent = '[' + new Date().toTimeString().split(' ')[0] + '] [1.2 Top] Archivo de scripts iniciado en el navegador.';
+          c.appendChild(d);
+        }
+      } catch(e) {}
+    })();
+
+    // Garantía defensiva global de showToast
+    window.showToast = window.showToast || function(message, type = 'info', customDuration = null) {
+      console.log(`[Toast ${type}] ${message}`);
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      container.innerHTML = '';
+      const toast = document.createElement('div');
+      toast.className = `toast toast-${type}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      const isBqOrSuccess = String(message).includes('BigQuery') || String(message).includes('BQ') || type === 'success';
+      const duration = customDuration || (isBqOrSuccess ? 6500 : 2500);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-10px)';
+        setTimeout(() => toast.remove(), 250);
+      }, duration);
+    };
+    var showToast = window.showToast;
+
+    // Actualización inmediata e inquebrantable del contador BigQuery en el navbar
+    window.recordBigQueryConsumption = function(bytesProcessed, monthTotal) {
+      const bytes = Number(bytesProcessed) || 0;
+      let current = 0;
+      try {
+        current = parseInt(sessionStorage.getItem('mapster_bq_bytes') || '0', 10);
+      } catch(e) {}
+
+      const newTotal = (monthTotal && Number(monthTotal) > current) ? Number(monthTotal) : (current + bytes);
+      try {
+        sessionStorage.setItem('mapster_bq_bytes', String(newTotal));
+      } catch(e) {}
+
+      if (typeof window.updateBigQueryBytesCounter === 'function') {
+        window.updateBigQueryBytesCounter(newTotal);
+      }
+      const el = document.getElementById('lblBytesAcumulados');
+      if (el) {
+        const mb = newTotal / (1024 * 1024);
+        if (mb >= 1024) {
+          el.textContent = (mb / 1024).toFixed(1) + ' GB este mes';
+        } else if (mb >= 1) {
+          el.textContent = mb.toFixed(1) + ' MB este mes';
+        } else {
+          el.textContent = (newTotal / 1024).toFixed(0) + ' KB este mes';
+        }
+      }
+    };
+
+    // ============================================================
+    // PANEL DE DIAGNÓSTICO EN VIVO (LIVE DEBUG CONSOLE)
+    // ============================================================
+    window.LIVE_DEBUG_LOGS = [];
+    window.logLiveDebug = function(msg, type = 'info') {
+      const now = new Date();
+      const timeStr = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
+      const entry = `[${timeStr}] ${msg}`;
+      window.LIVE_DEBUG_LOGS.push(entry);
+      console.log(`%c[All-Map Debug] ${msg}`, type === 'error' ? 'color:#ef4444;font-weight:bold;' : (type === 'success' ? 'color:#10b981;font-weight:bold;' : 'color:#38bdf8;'));
+
+      const container = document.getElementById('live-debug-content');
+      const statusPill = document.getElementById('debug-status-pill');
+      const statusDot = document.getElementById('debug-status-dot');
+
+      if (container) {
+        const line = document.createElement('div');
+        line.style.marginBottom = '2px';
+        if (type === 'error') {
+          line.style.color = '#ef4444';
+          line.style.fontWeight = 'bold';
+        } else if (type === 'success') {
+          line.style.color = '#10b981';
+          line.style.fontWeight = 'bold';
+        } else if (type === 'warn') {
+          line.style.color = '#f59e0b';
+        } else {
+          line.style.color = '#cbd5e1';
+        }
+        line.textContent = entry;
+        container.appendChild(line);
+        container.scrollTop = container.scrollHeight;
+      }
+
+      if (statusPill && statusDot) {
+        if (type === 'error') {
+          statusPill.textContent = 'Error detectado';
+          statusPill.style.color = '#ef4444';
+          statusPill.style.background = 'rgba(239,68,68,0.15)';
+          statusDot.style.background = '#ef4444';
+        } else if (type === 'success') {
+          statusPill.textContent = 'OK';
+          statusPill.style.color = '#10b981';
+          statusPill.style.background = 'rgba(16,185,129,0.15)';
+          statusDot.style.background = '#10b981';
+        }
+      }
+    };
+
+    window.addEventListener('error', function(e) {
+      if (e.target && (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK')) {
+        const src = e.target.src || e.target.href || 'recurso externo';
+        window.logLiveDebug(`Error de red al cargar: ${src}`, 'warn');
+        return;
+      }
+      if (e.error && e.error.message) {
+        window.logLiveDebug(`Error JS: ${e.error.message} (${e.filename || 'local'}:${e.lineno || 0})`, 'error');
+      } else if (e.message && e.message !== 'Script error.') {
+        window.logLiveDebug(`Error: ${e.message} (${e.filename || ''}:${e.lineno || 0})`, 'error');
+      } else {
+        window.logLiveDebug('Aviso cross-origin (Script error. 0:0 ignorado, continuando carga)', 'warn');
+      }
+    }, true);
+
+    window.addEventListener('unhandledrejection', function(e) {
+      const reason = e.reason ? (e.reason.message || e.reason) : 'Promesa rechazada';
+      window.logLiveDebug(`[Unhandled Rejection] ❌ ${reason}`, 'error');
+    });
+
+    window.copyLiveDebugLog = function() {
+      const text = window.LIVE_DEBUG_LOGS.join('\n');
+      navigator.clipboard.writeText(text).then(() => {
+        showToast('Logs de diagnóstico copiados al portapapeles', 'success');
+      });
+    };
+
+    window.forceManualDataReload = function() {
+      window.logLiveDebug('Reintento manual disparado por el usuario...', 'warn');
+      window.__INITIAL_MAPSTER_DATA__ = null;
+      fetchInitialData();
+    };
+
+    window.toggleLiveDebugPanel = function(force) {
+      const panel = document.getElementById('live-debug-panel');
+      if (!panel) return;
+      if (force === true) {
+        panel.style.display = 'flex';
+      } else if (force === false) {
+        panel.style.display = 'none';
+      } else {
+        panel.style.display = (panel.style.display === 'none' || !panel.style.display) ? 'flex' : 'none';
+      }
+    };
+
+    // ============================================================
+    // ESTADO GLOBAL DE LA APLICACIÓN & COMBOBOXES DE FILTROS
+    // ============================================================
+    var COMBOBOX_ITEMS = {
+      country: [],
+      city: [],
+      neighborhood: [],
+      'rings-store': []
+    };
+
+    function populateSelect(id, items, valKey, labelKey, emptyLabel) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = '';
+      if (emptyLabel) {
+        el.innerHTML += `<option value="">${emptyLabel}</option>`;
+      }
+      items.forEach(it => {
+        el.innerHTML += `<option value="${it[valKey]}">${it[labelKey]}</option>`;
+      });
+
+      // Sincronizar combobox con buscador si aplica
+      const type = id.replace('filter-', '').replace('-select', '');
+      if (COMBOBOX_ITEMS[type] !== undefined) {
+        COMBOBOX_ITEMS[type] = [];
+        if (emptyLabel) {
+          COMBOBOX_ITEMS[type].push({ id: (type === 'rings-store' ? 'ALL' : ''), name: emptyLabel });
+        }
+        items.forEach(it => {
+          COMBOBOX_ITEMS[type].push({ id: it[valKey], name: it[labelKey] });
+        });
+        syncComboboxDisplay(type);
+      }
+    }
+
+    function syncComboboxDisplay(type) {
+      const select = document.getElementById(type === 'rings-store' ? 'rings-store-filter-select' : `filter-${type}`);
+      const input = document.getElementById(`search-filter-${type}`);
+      if (!select || !input) return;
+
+      const currentVal = select.value;
+      const found = (COMBOBOX_ITEMS[type] || []).find(it => String(it.id) === String(currentVal));
+      if (found && found.id && found.id !== 'ALL') {
+        input.value = found.name;
+        input.placeholder = found.name;
+      } else {
+        input.value = '';
+        input.placeholder = (type === 'country' ? 'Todos los países' : (type === 'city' ? 'Todas las ciudades' : (type === 'neighborhood' ? 'Todas las zonas' : 'Todas las tiendas')));
+      }
+    }
+
+    function filterComboboxOptions(type, query = '') {
+      const menu = document.getElementById(`menu-filter-${type}`);
+      if (!menu) return;
+      menu.innerHTML = '';
+
+      const items = COMBOBOX_ITEMS[type] || [];
+      const q = String(query || '').trim().toLowerCase();
+      const filtered = q ? items.filter(it => it.name.toLowerCase().includes(q)) : items;
+
+      if (filtered.length === 0) {
+        menu.innerHTML = '<div style="padding:6px 10px; font-size:10.5px; color:var(--text-sheet-muted); font-style:italic;">Sin coincidencias</div>';
+        positionComboboxMenu(type);
+        return;
+      }
+
+      const select = document.getElementById(type === 'rings-store' ? 'rings-store-filter-select' : `filter-${type}`);
+      const currentVal = select ? select.value : '';
+
+      filtered.forEach(it => {
+        const row = document.createElement('div');
+        row.className = 'combo-option-row' + (String(it.id) === String(currentVal) ? ' selected' : '');
+        row.textContent = it.name;
+        row.onmousedown = (e) => {
+          e.preventDefault();
+          selectComboboxOption(type, it.id, it.name);
+        };
+        menu.appendChild(row);
+      });
+
+      positionComboboxMenu(type);
+    }
+
+    function positionComboboxMenu(type) {
+      const menu = document.getElementById(`menu-filter-${type}`);
+      const input = document.getElementById(`search-filter-${type}`);
+      if (!menu || !input) return;
+
+      // MANDATO: Cerrar todos los demás menús para que solo haya UNO abierto a la vez
+      ['country', 'city', 'neighborhood', 'rings-store'].forEach(t => {
+        if (t !== type) {
+          const other = document.getElementById(`menu-filter-${t}`);
+          if (other) other.style.display = 'none';
+        }
+      });
+      const verticalMenu = document.getElementById('vertical-dropdown-menu');
+      if (verticalMenu) verticalMenu.style.display = 'none';
+      const unifiedDateMenu = document.getElementById('unified-date-dropdown-menu');
+      if (unifiedDateMenu) unifiedDateMenu.style.display = 'none';
+
+      if (menu.parentElement !== document.body) {
+        document.body.appendChild(menu);
+      }
+
+      const rect = input.getBoundingClientRect();
+      const zoomFactor = parseFloat(document.body.style.zoom) || 1.0;
+      const zF = zoomFactor > 0 ? zoomFactor : 1.0;
+
+      // Compensar la escala de zoom del body para que encaje 1:1 con el input
+      const scaledLeft = rect.left / zF;
+      const scaledWidth = Math.max(210, rect.width / zF);
+      const scaledBottom = (window.innerHeight - rect.top + 6) / zF;
+      const spaceAbove = (rect.top - 16) / zF;
+
+      menu.style.position = 'fixed';
+      menu.style.left = `${scaledLeft.toFixed(1)}px`;
+      menu.style.width = `${scaledWidth.toFixed(1)}px`;
+      // MANDATO: Siempre abrir hacia ARRIBA (hacia el espacio despejado del mapa) completo sin cortarse
+      menu.style.bottom = `${scaledBottom.toFixed(1)}px`;
+      menu.style.top = 'auto';
+      menu.style.maxHeight = `${Math.min(340, Math.max(160, spaceAbove))}px`;
+      menu.style.overflowY = 'auto';
+      menu.style.zIndex = '99999999';
+      menu.style.boxShadow = '0 -16px 38px rgba(0, 0, 0, 0.45)';
+      menu.style.display = 'block';
+    }
+
+    function selectComboboxOption(type, val, label) {
+      const select = document.getElementById(type === 'rings-store' ? 'rings-store-filter-select' : `filter-${type}`);
+      const input = document.getElementById(`search-filter-${type}`);
+      const menu = document.getElementById(`menu-filter-${type}`);
+
+      if (menu) menu.style.display = 'none';
+      if (select) {
+        select.value = val;
+        if (type === 'country') onCountryChange(val);
+        else if (type === 'city') onCityChange(val);
+        else if (type === 'neighborhood') onNeighborhoodChange(val);
+        else if (type === 'rings-store') {
+          onRingsStoreFilterChange(val);
+          if (val && val !== 'ALL') {
+            selectedWarehouseIds.add(String(val).trim());
+            renderWarehouseCards();
+            updateSelectionAndRefresh();
+            const w = allWarehouses.find(item => String(item.warehouse_id).trim() === String(val).trim());
+            if (w) {
+              const pos = getWarehousePosition(w);
+              if (pos && map) {
+                map.panTo(pos);
+                map.setZoom(14);
+              }
+            }
+          }
+        }
+      }
+      if (input) {
+        input.value = (val && val !== 'ALL') ? label : '';
+        input.placeholder = (val && val !== 'ALL') ? label : (type === 'country' ? 'Todos los países' : (type === 'city' ? 'Todas las ciudades' : (type === 'neighborhood' ? 'Todas las zonas' : 'Todas las tiendas')));
+      }
+    }
+
+    function openCombobox(type) {
+      ['country', 'city', 'neighborhood', 'rings-store'].forEach(t => {
+        if (t !== type) {
+          const m = document.getElementById(`menu-filter-${t}`);
+          if (m) m.style.display = 'none';
+        }
+      });
+      const input = document.getElementById(`search-filter-${type}`);
+      if (input) input.select();
+      // Mostrar SIEMPRE todas las opciones disponibles sin pre-filtrar por el valor actual
+      filterComboboxOptions(type, '');
+    }
+
+    function toggleCombobox(type, e) {
+      if (e) e.stopPropagation();
+      const menu = document.getElementById(`menu-filter-${type}`);
+      const input = document.getElementById(`search-filter-${type}`);
+      if (menu) {
+        if (menu.style.display === 'block') {
+          menu.style.display = 'none';
+        } else {
+          openCombobox(type);
+          if (input) input.focus();
+        }
+      }
+    }
+
+    document.addEventListener('click', function(e) {
+      ['country', 'city', 'neighborhood', 'rings-store'].forEach(t => {
+        const wrap = document.getElementById(`wrap-filter-${t}`);
+        const input = document.getElementById(`search-filter-${t}`);
+        const menu = document.getElementById(`menu-filter-${t}`);
+        if (menu && menu.style.display === 'block') {
+          if (!menu.contains(e.target) && (!wrap || !wrap.contains(e.target)) && e.target !== input) {
+            menu.style.display = 'none';
+            syncComboboxDisplay(t);
+          }
+        }
+      });
+
+      // Cerrar automáticamente los resultados del buscador unificado si se hace clic fuera
+      const resultsDiv = document.getElementById('neighborhood-poly-results');
+      const searchInput = document.getElementById('map-places-search-input');
+      if (resultsDiv && resultsDiv.style.display !== 'none') {
+        if (!resultsDiv.contains(e.target) && e.target !== searchInput) {
+          resultsDiv.style.display = 'none';
+        }
+      }
+    });
+
+    function getAppCurrentTheme() {
+      try {
+        if (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute) {
+          return document.documentElement.getAttribute('data-theme') || localStorage.getItem('mapster_theme') || 'light';
+        }
+      } catch(e) {}
+      return 'light';
+    }
+
+    var map;
+    var deckOverlay;
+    var initialData = null;
+    var allWarehouses = [];
+    var selectedWarehouseIds = new Set();
+    var currentMonth = '2026-10-01';
+    var allAvailableMonths = [];
+    var activeOverlayMonths = new Set();
+    var multiDatePolygonsMap = new Map();
+    var drawingManager = null;
+    var selectedPartnerFilter = 'ALL';
+    var selectedStatusFilter = 'ACTIVE';
+    var selectedPartnerByWarehouse = new Map();
+    var currentDetailInfoWindow = null;
+    var hoverInfoWindow = null;
+    var activeInfoWindowVerticalKey = null;
+    var currentDetailWarehouseId = null;
+    var isGridVisible = false;
+    var gridDivisionCount = 32;
+    var gridPolygons = [];
+    var gridUsersDataCache = new Map();
+    var currentStoreGridCells = [];
+    var gHeatmapLayer = null;
+    var currentHeatmapRadius = 36;
+    var currentHeatmapOpacity = 0.55;
+    var allRingsData = [];
+    var currentRingDistanceFilter = 'ALL';
+    var currentRingsStoreFilter = 'ALL';
+    var currentRingsChartMetric = 'orders';
+    var WHS_WEATHER_BY_DATE = {};
+
+    function getCurrentActiveMonth() {
+      const sel = document.getElementById('filter-month');
+      if (sel && sel.value) return sel.value;
+      return currentMonth || (initialData && initialData.defaultMonth) || '2026-10-01';
+    }
+    
+    // Capas en el Mapa
+    var warehouseMarkers = [];
+    var gMarkerClusterer = null;
+    var warehousePolygons = [];
+    var activePolygonsMap = new Map(); // warehouse_id -> { polygon, ghostPolygon, coords, month }
+    var ringCircles = [];
+    var isRingsVisible = false;
+    var customDrawnOverlay = null;
+    var customZonePolygon = null;
+    var isMouseWheelZoomEnabled = true;
+    var currentHeatmapLayer = 'none';
+    var crmChartInstance = null;
+    var transitionTimer = null;
+
+    // Caché en memoria del cliente y estado de viewport (Disponibles globalmente desde el milisegundo 0)
+    var CLIENT_MEMORY_CACHE = {
+      polygons: new Map(), // key: `${whId}__${month}` -> pData
+      metrics: new Map()   // key: `${sortedIds}__${month}` -> metricsData
+    };
+    var isViewportFilterActive = true;
+    var viewportIdleTimer = null;
+    var manuallyDeselectedIds = new Set();
+    var activeDiffPolygons = [];
+
+    // Radio dinámico adaptativo para Heatmap: a mayor acercamiento, el radio en píxeles se afina para ganar resolución espacial y no generar nubes borrosas
+    window.getDynamicHeatmapRadius = function(zoom) {
+      const z = Number(zoom) || ((typeof map !== 'undefined' && map && map.getZoom) ? map.getZoom() : 14);
+      if (z <= 10) return 22;
+      if (z === 11) return 24;
+      if (z === 12) return 26;
+      if (z === 13) return 28;
+      if (z === 14) return 22;
+      if (z === 15) return 16;
+      if (z === 16) return 12;
+      if (z === 17) return 8;
+      return 6;
+    };
+    var getDynamicHeatmapRadius = window.getDynamicHeatmapRadius;
+
+    // Distancias, etiquetas y colores fijos para los anillos concéntricos (Ampliados hasta 8 km)
+    const RING_RADII_METERS = [1000, 2000, 3000, 4000, 5000, 6500, 8000];
+    const RING_LABELS = ['< 1 KM', '1-2 KM', '2-3 KM', '3-4 KM', '4-5 KM', '5-6.5 KM', '6.5-8 KM'];
+    const RING_COLORS = [
+      '#ea044e', // 1 km: Rojo PeYa
+      '#f97316', // 2 km: Naranja Intenso
+      '#f59e0b', // 3 km: Ámbar / Dorado
+      '#10b981', // 4 km: Verde Esmeralda
+      '#0284c7', // 5 km: Azul Real
+      '#6366f1', // 6.5 km: Índigo
+      '#8b5cf6'  // 8 km: Violeta
+    ];
+
+    // Paleta oficial de colores para superposición de fechas en el mapa (Disponible globalmente desde el arranque)
+    var DATE_COLOR_PALETTE = [
+      { stroke: '#ea044e', fill: '#ea044e', fillOp: 0.18, name: 'Rojo PeYa', hex: '#ea044e' },
+      { stroke: '#0284c7', fill: '#0284c7', fillOp: 0.15, name: 'Azul Eléctrico', hex: '#0284c7' },
+      { stroke: '#10b981', fill: '#10b981', fillOp: 0.15, name: 'Verde Esmeralda', hex: '#10b981' },
+      { stroke: '#8b5cf6', fill: '#8b5cf6', fillOp: 0.15, name: 'Violeta / Púrpura', hex: '#8b5cf6' },
+      { stroke: '#f59e0b', fill: '#f59e0b', fillOp: 0.15, name: 'Ámbar / Naranja', hex: '#f59e0b' },
+      { stroke: '#06b6d4', fill: '#06b6d4', fillOp: 0.15, name: 'Cian', hex: '#06b6d4' }
+    ];
+
+    function getMonthColorDef(monthDate) {
+      if (!allAvailableMonths || allAvailableMonths.length === 0) return DATE_COLOR_PALETTE[0];
+      const idx = allAvailableMonths.findIndex(m => (m.month_date || m) === monthDate);
+      const palIdx = idx >= 0 ? (idx % DATE_COLOR_PALETTE.length) : 0;
+      return DATE_COLOR_PALETTE[palIdx] || DATE_COLOR_PALETTE[0];
+    }
+
+    // Estilos personalizados para el mapa oscuro moderno de Google Maps
+    const DARK_MAP_STYLE = [
+      { "elementType": "geometry", "stylers": [{ "color": "#1e293b" }] },
+      { "elementType": "labels.text.stroke", "stylers": [{ "color": "#0f172a" }] },
+      { "elementType": "labels.text.fill", "stylers": [{ "color": "#94a3b8" }] },
+      { "featureType": "administrative.locality", "elementType": "labels.text.fill", "stylers": [{ "color": "#cbd5e1" }] },
+      { "featureType": "road", "elementType": "geometry", "stylers": [{ "color": "#334155" }] },
+      { "featureType": "road", "elementType": "geometry.stroke", "stylers": [{ "color": "#1e293b" }] },
+      { "featureType": "road.highway", "elementType": "geometry", "stylers": [{ "color": "#475569" }] },
+      { "featureType": "water", "elementType": "geometry", "stylers": [{ "color": "#0b0f19" }] },
+      // Ocultar locales comerciales, restaurantes, heladerías y puntos de comida externos (Rapanui, etc.)
+      { "featureType": "poi", "stylers": [{ "visibility": "off" }] },
+      { "featureType": "poi.business", "stylers": [{ "visibility": "off" }] },
+      { "featureType": "poi.attraction", "stylers": [{ "visibility": "off" }] },
+      { "featureType": "transit", "stylers": [{ "visibility": "off" }] }
+    ];
+
+    // Estilos personalizados para el mapa claro (Modo Día) de Google Maps
+    const LIGHT_MAP_STYLE = [
+      { "featureType": "all", "elementType": "geometry", "stylers": [{ "color": "#f5f5f5" }] },
+      { "featureType": "all", "elementType": "labels.text.fill", "stylers": [{ "color": "#616161" }] },
+      { "featureType": "all", "elementType": "labels.text.stroke", "stylers": [{ "color": "#f5f5f5" }] },
+      { "featureType": "administrative.land_parcel", "elementType": "labels.text.fill", "stylers": [{ "color": "#bdbdbd" }] },
+      { "featureType": "poi", "stylers": [{ "visibility": "off" }] },
+      { "featureType": "poi.business", "stylers": [{ "visibility": "off" }] },
+      { "featureType": "road", "elementType": "geometry", "stylers": [{ "color": "#ffffff" }] },
+      { "featureType": "road.arterial", "elementType": "labels.text.fill", "stylers": [{ "color": "#757575" }] },
+      { "featureType": "road.highway", "elementType": "geometry", "stylers": [{ "color": "#dadada" }] },
+      { "featureType": "road.highway", "elementType": "labels.text.fill", "stylers": [{ "color": "#616161" }] },
+      { "featureType": "transit", "stylers": [{ "visibility": "off" }] },
+      { "featureType": "water", "elementType": "geometry", "stylers": [{ "color": "#c9e6ff" }] },
+      { "featureType": "water", "elementType": "labels.text.fill", "stylers": [{ "color": "#9e9e9e" }] }
+    ];
+
+    window.onThemeChangeCallback = function(theme) {
+      updateThemeStyles(theme);
+    };
+
+    window.addEventListener('mapsterThemeChanged', function(e) {
+      const theme = e.detail ? e.detail.theme : (localStorage.getItem('mapster_theme') || 'light');
+      updateThemeStyles(theme);
+    });
+
+    function updateThemeStyles(theme) {
+      if (map) {
+        map.setOptions({
+          styles: theme === 'dark' ? DARK_MAP_STYLE : LIGHT_MAP_STYLE
+        });
+      }
+      const sel = document.getElementById('theme-selector');
+      if (sel) {
+        sel.value = theme;
+      }
+      const label = document.getElementById('toolbar-theme-label');
+      if (label) {
+        label.textContent = theme === 'dark' ? 'Modo Noche' : 'Modo Día';
+      }
+    }
+
+    // Icono SVG vectorial personalizado para la tienda/WHS (Marcador permanente en mapa)
+    function getWarehouseMarkerIcon(warehouseName, isSelected = true, isActive = true) {
+      const pinColor = isActive ? '#ea044e' : '#94a3b8';
+      const roofColor = isActive ? '#990334' : '#64748b';
+
+      let sizeW, sizeH, anchorX, anchorY, strokeCol, strokeW;
+
+      if (isSelected) {
+        strokeCol = '#f59e0b';
+        strokeW = 3.0;
+        sizeW = isActive ? 36 : 28;
+        sizeH = isActive ? 44 : 35;
+        anchorX = sizeW / 2;
+        anchorY = sizeH - 3;
+      } else if (isActive) {
+        strokeCol = '#ffffff';
+        strokeW = 1.8;
+        sizeW = 28;
+        sizeH = 35;
+        anchorX = 14;
+        anchorY = 32;
+      } else {
+        // Almacenes inactivos: escala más chica y discreta en el mapa
+        strokeCol = '#ffffff';
+        strokeW = 1.2;
+        sizeW = 21;
+        sizeH = 26;
+        anchorX = 10.5;
+        anchorY = 24;
+      }
+
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="38" height="46" viewBox="0 0 38 46" fill="none">
+          <defs>
+            <filter id="pin-shadow" x="0" y="0" width="38" height="46" filterUnits="userSpaceOnUse">
+              <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000000" flood-opacity="${isActive ? '0.38' : '0.20'}"/>
+            </filter>
+          </defs>
+          <g filter="url(#pin-shadow)" ${!isActive && !isSelected ? 'opacity="0.85"' : ''}>
+            <path d="M19 2C10.716 2 4 8.716 4 17C4 28 19 39 19 39C19 39 34 28 34 17C34 8.716 27.284 2 19 2Z" fill="${pinColor}" stroke="${strokeCol}" stroke-width="${strokeW}"/>
+            <circle cx="19" cy="17" r="11" fill="#ffffff"/>
+            <!-- Fachada y techo de tienda / Almacén -->
+            <path d="M13 15L19 11L25 15V22H13V15Z" fill="${pinColor}"/>
+            <path d="M17 22V17.5H21V22H17Z" fill="#ffffff"/>
+            <path d="M11.5 15H26.5V16.5H11.5V15Z" fill="${roofColor}"/>
+          </g>
+        </svg>
+      `;
+      return {
+        url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg),
+        scaledSize: new google.maps.Size(sizeW, sizeH),
+        anchor: new google.maps.Point(anchorX, anchorY)
+      };
+    }
+
+    // ============================================================
+    // ESCALA DE INTERFAZ & ZOOM DINÁMICO (80% POR DEFECTO)
+    // ============================================================
+    function initUiZoomScale() {
+      const saved = localStorage.getItem('allmap_ui_zoom') || '0.82';
+      applyUiZoomScale(saved, false);
+    }
+
+    function applyUiZoomScale(scale, notify = true) {
+      const val = parseFloat(scale) || 0.82;
+      document.body.style.zoom = val;
+      localStorage.setItem('allmap_ui_zoom', String(val));
+      const lbl = document.getElementById('lbl-ui-scale');
+      if (lbl) {
+        lbl.textContent = Math.round(val * 100) + '%';
+      }
+      if (notify) {
+        showToast(`Escala de interfaz adaptada al ${Math.round(val * 100)}%`, 'info');
+      }
+      if (map && typeof google !== 'undefined' && google.maps && google.maps.event) {
+        google.maps.event.trigger(map, 'resize');
+      }
+    }
+
+    function cycleUiZoomScale() {
+      const current = parseFloat(localStorage.getItem('allmap_ui_zoom') || '0.82');
+      let next = 0.82;
+      if (current <= 0.85) next = 0.90;
+      else if (current <= 0.95) next = 1.0;
+      else next = 0.82;
+      applyUiZoomScale(next, true);
+    }
+
+    // ============================================================
+    // INICIALIZACIÓN ROBUSTA (COMPATIBLE CON IFRAME DE APPS SCRIPT)
+    // ============================================================
+    let isAppBootstrapped = false;
+
+    function bootstrapStoreExplorer() {
+      if (isAppBootstrapped) return;
+      isAppBootstrapped = true;
+      window.logLiveDebug('Arranque bootstrapStoreExplorer iniciado');
+
+      // Inicializar y aplicar escala adaptativa al 80% por defecto
+      try {
+        initUiZoomScale();
+      } catch(eZoom) {}
+
+      // 0. Restaurar caché persistente y purgar automáticamente datos de más de 30 días (conservando shapes)
+      try {
+        initGridUsersDataCache();
+        if (typeof purgeAllDataOlderThan30Days === 'function') {
+          purgeAllDataOlderThan30Days();
+        }
+      } catch(eCache) {}
+
+      // Configurar selector de cuadrantes a 32x32 por defecto de forma estricta
+      try {
+        gridDivisionCount = 32;
+        const gridSelect = document.getElementById('grid-divisions-select');
+        if (gridSelect) gridSelect.value = '32';
+        const gridLabel = document.getElementById('grid-divisions-label');
+        if (gridLabel) gridLabel.textContent = '32×32 (1.024)';
+      } catch(eGridDef) {}
+
+      // 1. Cargar datos e interfaz de inmediato (totalmente independiente del mapa)
+      try {
+        fetchInitialData();
+      } catch(eData) {
+        window.logLiveDebug('Error en fetchInitialData: ' + eData.message, 'error');
+      }
+
+      // 2. Inicializar Google Maps de forma desacoplada
+      try {
+        initGoogleMap();
+      } catch(eMap) {
+        window.logLiveDebug('Aviso initGoogleMap: ' + eMap.message, 'warn');
+      }
+    }
+
+    function removePolygonsForWarehouse(whId) {
+      const normId = String(whId).trim();
+      if (typeof removeBoundaryCableForWarehouse === 'function') {
+        removeBoundaryCableForWarehouse(normId);
+      }
+      
+      const entry = activePolygonsMap.get(normId);
+      if (entry) {
+        if (entry.polygon) entry.polygon.setMap(null);
+        if (entry.ghostPolygon) entry.ghostPolygon.setMap(null);
+        activePolygonsMap.delete(normId);
+      }
+
+      activePolygonsMap.forEach((e, key) => {
+        if (String(key).trim() === normId) {
+          if (e.polygon) e.polygon.setMap(null);
+          if (e.ghostPolygon) e.ghostPolygon.setMap(null);
+          activePolygonsMap.delete(key);
+        }
+      });
+
+      // Limpiar también de multiDatePolygonsMap para que no queden shapes huérfanos
+      multiDatePolygonsMap.forEach((e, key) => {
+        if (key.startsWith(`${normId}__`)) {
+          if (e && e.polygon) {
+            e.polygon.setMap(null);
+            google.maps.event.clearInstanceListeners(e.polygon);
+          }
+          multiDatePolygonsMap.delete(key);
+        }
+      });
+    }
+
+    function applyViewportAutoload() {
+      if (!isViewportFilterActive || !map) return;
+      const bounds = map.getBounds();
+      if (!bounds) return;
+
+      // 1. Obtener todas las tiendas válidas que caen en el encuadre visible del mapa (sin limitar estáticamente por país para permitir cruzar fronteras o ciudades al panear)
+      const visibleStores = allWarehouses.filter(w => {
+        const cLower = (w.country || '').toLowerCase().trim();
+        if (cLower === 'desconocido' || cLower === 'costa rica' || cLower === 'cr') return false;
+
+        const isStoreActive = isWarehouseActiveInMonth(w);
+        if (selectedStatusFilter === 'ACTIVE' && !isStoreActive) return false;
+        if (selectedStatusFilter === 'INACTIVE' && isStoreActive) return false;
+
+        if (selectedPartnerFilter !== 'ALL') {
+          const enabledTypes = getEnabledPartnerTypes(w);
+          if (!enabledTypes.some(t => t.key === selectedPartnerFilter)) return false;
+        }
+
+        const pos = getWarehousePosition(w);
+        if (!pos) return false;
+        return bounds.contains(new google.maps.LatLng(pos.lat, pos.lng));
+      });
+
+      // 2. Sincronizar dinámicamente los selectores de País, Ciudad y Barrio con la zona visible en el mapa
+      if (visibleStores.length > 0) {
+        // A. Sincronizar País predominante de la vista
+        const countryCounts = {};
+        visibleStores.forEach(w => {
+          if (w.country) countryCounts[w.country] = (countryCounts[w.country] || 0) + 1;
+        });
+        const dominantCountry = Object.keys(countryCounts).reduce((a, b) => countryCounts[a] > countryCounts[b] ? a : b, '');
+
+        const countryEl = document.getElementById('filter-country');
+        if (countryEl && dominantCountry && countryEl.value !== dominantCountry) {
+          countryEl.value = dominantCountry;
+          syncComboboxDisplay('country');
+
+          // Actualizar ciudades disponibles para el nuevo país
+          const filteredCities = allWarehouses
+            .filter(w => w.country === dominantCountry)
+            .map(w => w.city)
+            .filter(Boolean);
+          const uniqueCities = [...new Set(filteredCities)].sort();
+          populateSelect('filter-city', uniqueCities.map(c => ({ id: c, name: c })), 'id', 'name', 'Todas las ciudades');
+        }
+
+        const activeCountry = (countryEl && countryEl.value) || dominantCountry;
+
+        // B. Sincronizar Ciudad predominante
+        const cityCounts = {};
+        visibleStores.forEach(w => {
+          if (w.city && (!activeCountry || w.country === activeCountry)) {
+            cityCounts[w.city] = (cityCounts[w.city] || 0) + 1;
+          }
+        });
+        const dominantCity = Object.keys(cityCounts).reduce((a, b) => cityCounts[a] > cityCounts[b] ? a : b, '');
+
+        const cityEl = document.getElementById('filter-city');
+        if (cityEl && dominantCity && cityEl.value !== dominantCity) {
+          cityEl.value = dominantCity;
+          syncComboboxDisplay('city');
+
+          const filteredNeighborhoods = allWarehouses
+            .filter(w => w.country === activeCountry && w.city === dominantCity)
+            .map(w => w.neighborhood);
+          const uniqueNeighborhoods = [...new Set(filteredNeighborhoods)].sort();
+          populateSelect('filter-neighborhood', uniqueNeighborhoods.map(n => ({ id: n, name: n })), 'id', 'name', 'Todas las zonas');
+        }
+
+        const activeCity = (cityEl && cityEl.value) || dominantCity;
+
+        // C. Sincronizar Barrio / Zona si está enfocado en un barrio específico
+        const currentZoom = (map && map.getZoom) ? map.getZoom() : 14;
+        const neighborhoodEl = document.getElementById('filter-neighborhood');
+        if (neighborhoodEl) {
+          if (currentZoom >= 13) {
+            const neighborhoodCounts = {};
+            visibleStores.forEach(w => {
+              if (w.neighborhood && (!activeCity || w.city === activeCity)) {
+                neighborhoodCounts[w.neighborhood] = (neighborhoodCounts[w.neighborhood] || 0) + 1;
+              }
+            });
+            const neighKeys = Object.keys(neighborhoodCounts);
+            if (neighKeys.length === 1 && neighKeys[0]) {
+              neighborhoodEl.value = neighKeys[0];
+            } else {
+              neighborhoodEl.value = '';
+            }
+          } else {
+            neighborhoodEl.value = '';
+          }
+          syncComboboxDisplay('neighborhood');
+        }
+
+        // D. Autocarga de shapes en el autofiltrado:
+        // Activar automáticamente las tiendas del encuadre actual para dibujar sus shapes en el mapa
+        selectedWarehouseIds.clear();
+        visibleStores.slice(0, 15).forEach(w => {
+          selectedWarehouseIds.add(String(w.warehouse_id).trim());
+        });
+        manuallyDeselectedIds.clear();
+        drawWarehousesOnMap(true);
+      }
+
+      const visibleIdsSet = new Set(visibleStores.map(w => String(w.warehouse_id).trim()));
+
+      // 3. Guardar las tiendas recomendadas que caen en la vista actual
+      window.VIEWPORT_VISIBLE_STORE_IDS = visibleIdsSet;
+      renderWarehouseCards();
+    }
+
+    let persistViewDebounceTimer = null;
+    function persistCurrentMapView() {
+      if (!map) return;
+      if (persistViewDebounceTimer) clearTimeout(persistViewDebounceTimer);
+      persistViewDebounceTimer = setTimeout(() => {
+        const center = map.getCenter();
+        if (!center) return;
+        const lat = Number(center.lat().toFixed(5));
+        const lng = Number(center.lng().toFixed(5));
+        const zoom = map.getZoom();
+        const countryEl = document.getElementById('filter-country');
+        const cityEl = document.getElementById('filter-city');
+        const monthEl = document.getElementById('filter-month');
+
+        const viewState = {
+          lat: lat,
+          lng: lng,
+          zoom: zoom,
+          country: countryEl ? countryEl.value : '',
+          city: cityEl ? cityEl.value : '',
+          month: monthEl ? monthEl.value : currentMonth,
+          selectedStores: Array.from(selectedWarehouseIds),
+          timestamp: Date.now()
+        };
+        try {
+          localStorage.setItem('allmap_last_camera_view', JSON.stringify(viewState));
+        } catch(e) {}
+      }, 350);
+    }
+
+    function getCorrectedClickLatLng(e) {
+      if (!e) return null;
+      const zoomFactor = parseFloat(document.body.style.zoom) || 1.0;
+      if (Math.abs(zoomFactor - 1.0) < 0.01 || !e.domEvent || !window.mapOverlayProjection) {
+        return e.latLng;
+      }
+      try {
+        const mapDiv = map.getDiv();
+        const rect = mapDiv.getBoundingClientRect();
+        const x = (e.domEvent.clientX - rect.left) / zoomFactor;
+        const y = (e.domEvent.clientY - rect.top) / zoomFactor;
+        const latLng = window.mapOverlayProjection.fromContainerPixelToLatLng(new google.maps.Point(x, y));
+        if (latLng && !isNaN(latLng.lat()) && !isNaN(latLng.lng())) {
+          return latLng;
+        }
+      } catch(err) {}
+      return e.latLng;
+    }
+
+    function initGoogleMap() {
+      if (typeof google === 'undefined' || !google.maps) {
+        setTimeout(initGoogleMap, 150);
+        return;
+      }
+
+      let initCenter = { lat: -34.5885, lng: -58.4305 };
+      let initZoom = 14;
+      try {
+        const saved = localStorage.getItem('allmap_last_camera_view');
+        if (saved) {
+          const vs = JSON.parse(saved);
+          if (vs && !isNaN(vs.lat) && !isNaN(vs.lng) && vs.zoom) {
+            initCenter = { lat: vs.lat, lng: vs.lng };
+            initZoom = vs.zoom;
+          }
+        }
+      } catch(e) {}
+
+      const activeTheme = localStorage.getItem('mapster_theme') || 'light';
+      map = new google.maps.Map(document.getElementById('main-map'), {
+        center: initCenter,
+        zoom: initZoom,
+        styles: activeTheme === 'dark' ? DARK_MAP_STYLE : LIGHT_MAP_STYLE,
+        disableDefaultUI: true,
+        zoomControl: true,
+        mapTypeControl: false,
+        streetViewControl: false,
+        scrollwheel: true,
+        gestureHandling: 'greedy'
+      });
+
+      updateThemeStyles(activeTheme);
+
+      // Overlay invisible para convertir con precisión píxeles del mouse a LatLng compensando zoom de CSS
+      window.mapOverlayProjection = null;
+      var mapOverlayHelper = new google.maps.OverlayView();
+      mapOverlayHelper.draw = function() {
+        window.mapOverlayProjection = this.getProjection();
+      };
+      mapOverlayHelper.setMap(map);
+
+      // Cerrar la ventana flotante inferior cuando el usuario toca el mapa (o agregar punto si dibuja polígono con corrección exacta)
+      map.addListener('click', (e) => {
+        if (isCustomPolygonDrawing && e) {
+          const latLng = getCorrectedClickLatLng(e);
+          if (latLng) {
+            addPointToCustomPolygon(latLng);
+          }
+          return;
+        }
+        if (isExpansionSimActive && e) {
+          const latLng = getCorrectedClickLatLng(e);
+          if (latLng) {
+            onSimulationMapClick(latLng);
+          }
+          return;
+        }
+        toggleBottomSheet(false);
+        if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
+        if (hoverInfoWindow) hoverInfoWindow.close();
+        if (currentDetailInfoWindow) currentDetailInfoWindow.close();
+      });
+
+      // Ocultar tarjeta flotante cuando el mouse se mueve en el fondo del mapa (fuera de shapes)
+      map.addListener('mousemove', () => {
+        if (typeof hideFloatingHoverCard === 'function') {
+          hideFloatingHoverCard();
+        }
+      });
+
+      map.addListener('dragstart', () => {
+        if (typeof hideFloatingHoverCard === 'function') {
+          hideFloatingHoverCard();
+        }
+      });
+
+      map.addListener('dblclick', (e) => {
+        if (isCustomPolygonDrawing && customPolygonPoints.length >= 3) {
+          finishCustomPolygonDrawing();
+        }
+      });
+
+    // Autocarga y recomendaciones en vivo al desplazar o hacer zoom en el mapa
+    map.addListener('idle', () => {
+      persistCurrentMapView();
+      if (viewportIdleTimer) clearTimeout(viewportIdleTimer);
+      viewportIdleTimer = setTimeout(() => {
+        applyViewportAutoload(); // Siempre recomienda tiendas visibles en pantalla (sin activarlas)
+        if (typeof updateHeatmapMemoryStatusUI === 'function') {
+          updateHeatmapMemoryStatusUI();
+        }
+        if (gHeatmapLayer && currentHeatmapLayer && currentHeatmapLayer !== 'none') {
+          if (typeof window.updateHeatmapViewportPoints === 'function') {
+            window.updateHeatmapViewportPoints();
+          } else if (typeof gHeatmapLayer.draw === 'function') {
+            gHeatmapLayer.draw();
+          }
+        }
+      }, 150);
+    });
+
+    let heatmapZoomDebounceTimer = null;
+    let gridZoomDebounceTimer = null;
+    map.addListener('zoom_changed', () => {
+      if (isGridVisible && typeof updateGridLevelOfDetail === 'function') {
+        if (gridZoomDebounceTimer) clearTimeout(gridZoomDebounceTimer);
+        gridZoomDebounceTimer = setTimeout(() => {
+          updateGridLevelOfDetail();
+        }, 25);
+      }
+      if (currentHeatmapLayer && currentHeatmapLayer !== 'none') {
+        const z = (map && map.getZoom) ? map.getZoom() : 12;
+        if (z < 10) {
+          map.setZoom(10);
+          return;
+        }
+        if (heatmapZoomDebounceTimer) clearTimeout(heatmapZoomDebounceTimer);
+        heatmapZoomDebounceTimer = setTimeout(() => {
+          if (gHeatmapLayer && typeof gHeatmapLayer.draw === 'function') {
+            gHeatmapLayer.draw();
+          }
+        }, 40);
+      }
+    });
+
+      // Inicializar DrawingManager para selección de zona libre
+      initDrawingManager();
+      initMapPlacesSearch();
+
+      // Si los datos ya fueron procesados o hay tiendas seleccionadas, dibujar marcadores y polígonos inmediatamente
+      if (allWarehouses.length > 0 && selectedWarehouseIds.size > 0) {
+        drawWarehousesOnMap();
+        centerMapOnSelected();
+      }
+    }
+
+    // ============================================================
+    // BUSCADOR UNIFICADO DE ZONAS, BARRIOS Y DIRECCIONES
+    // Sugerencias en vivo al tipear (Tiendas, Barrios y Google Geocoder)
+    // ============================================================
+    let searchDebounceTimer = null;
+
+    window.handleMapPlacesSearchInput = function(val) {
+      const q = String(val || '').trim();
+      const resultsDiv = document.getElementById('neighborhood-poly-results');
+      if (!resultsDiv) return;
+
+      if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+
+      if (q.length < 2) {
+        resultsDiv.style.display = 'none';
+        resultsDiv.innerHTML = '';
+        return;
+      }
+
+      searchDebounceTimer = setTimeout(() => {
+        showUnifiedSearchSuggestions(q);
+      }, 150);
+    };
+
+    function showUnifiedSearchSuggestions(query) {
+      const q = String(query || '').trim();
+      const resultsDiv = document.getElementById('neighborhood-poly-results');
+      if (!resultsDiv || q.length < 2) return;
+
+      const qLower = q.toLowerCase();
+      const countryEl = document.getElementById('filter-country');
+      const activeCountry = (countryEl && countryEl.value) || '';
+
+      // 1. Sugerencias locales instantáneas de Darkstores de PedidosYa (Búsqueda global inteligente)
+      const matchingStores = allWarehouses.filter(w => {
+        const name = (w.warehouse_name || '').toLowerCase();
+        const id = String(w.warehouse_id || '').toLowerCase();
+        const neigh = (w.neighborhood || '').toLowerCase();
+        const city = (w.city || '').toLowerCase();
+        const country = (w.country || '').toLowerCase();
+        return name.includes(qLower) || id.includes(qLower) || neigh.includes(qLower) || city.includes(qLower) || country.includes(qLower);
+      }).sort((a, b) => {
+        // MANDATO ESTRICTO: ACTIVAS SIEMPRE PRIMERO
+        const aActive = isWarehouseActiveInMonth(a) ? 1 : 0;
+        const bActive = isWarehouseActiveInMonth(b) ? 1 : 0;
+        if (bActive !== aActive) return bActive - aActive;
+
+        if (activeCountry) {
+          if (a.country === activeCountry && b.country !== activeCountry) return -1;
+          if (a.country !== activeCountry && b.country === activeCountry) return 1;
+        }
+        return (Number(b.orders || 0) - Number(a.orders || 0));
+      }).slice(0, 7);
+
+      // 2. Sugerencias locales de Barrios únicos en la base de PedidosYa
+      const matchingNeighborhoods = [];
+      const seenNeighs = new Set();
+      allWarehouses.forEach(w => {
+        if (activeCountry && w.country !== activeCountry) return;
+        const n = (w.neighborhood || '').trim();
+        if (n && n.toLowerCase().includes(qLower) && !seenNeighs.has(n.toLowerCase())) {
+          seenNeighs.add(n.toLowerCase());
+          matchingNeighborhoods.push({ name: n, city: w.city, country: w.country });
+        }
+      });
+
+      // Construir cabecera visual y opciones inmediatas
+      resultsDiv.style.display = 'block';
+      resultsDiv.innerHTML = '';
+
+      let itemsCount = 0;
+
+      // Renderizar Tiendas encontradas
+      if (matchingStores.length > 0) {
+        const header = document.createElement('div');
+        header.style.cssText = 'padding:4px 8px; font-size:8px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase; letter-spacing:0.5px; background:var(--bg-sheet-bar); border-bottom:1px solid var(--border-sheet);';
+        header.textContent = 'Tiendas PedidosYa';
+        resultsDiv.appendChild(header);
+
+        matchingStores.forEach(w => {
+          itemsCount++;
+          const row = document.createElement('div');
+          row.style.cssText = 'padding:6px 10px; cursor:pointer; border-bottom:1px solid var(--border-sheet); transition:background 0.15s ease; display:flex; align-items:center; gap:6px;';
+          row.innerHTML = `
+            <span style="display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%; background:rgba(234,4,78,0.12); color:#ea044e; flex-shrink:0;">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+            </span>
+            <div style="min-width:0; flex:1;">
+              <div style="font-weight:700; color:var(--text-sheet-title); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                ${w.warehouse_name}
+              </div>
+              <div style="font-size:9px; color:var(--text-sheet-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                ${w.neighborhood || w.city} • ${w.country}
+              </div>
+            </div>
+          `;
+          row.onmouseenter = () => { row.style.background = 'var(--bg-sheet-card-hover)'; };
+          row.onmouseleave = () => { row.style.background = 'transparent'; };
+          row.onmousedown = (e) => {
+            e.preventDefault();
+            resultsDiv.style.display = 'none';
+            const input = document.getElementById('map-places-search-input');
+            if (input) input.value = w.warehouse_name;
+            selectedWarehouseIds.clear();
+            selectedWarehouseIds.add(String(w.warehouse_id).trim());
+            manuallyDeselectedIds.clear();
+            renderWarehouseCards();
+            updateSelectionAndRefresh();
+            const pos = getWarehousePosition(w);
+            if (pos && map) {
+              map.panTo(pos);
+              map.setZoom(15);
+              showWarehouseDetailInfoWindow(w, pos);
+            }
+          };
+          resultsDiv.appendChild(row);
+        });
+      }
+
+      // Renderizar Barrios PeYa encontrados
+      if (matchingNeighborhoods.length > 0) {
+        const header = document.createElement('div');
+        header.style.cssText = 'padding:4px 8px; font-size:8px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase; letter-spacing:0.5px; background:var(--bg-sheet-bar); border-bottom:1px solid var(--border-sheet);';
+        header.textContent = 'Barrios & Zonas Urbanas';
+        resultsDiv.appendChild(header);
+
+        matchingNeighborhoods.slice(0, 3).forEach(n => {
+          itemsCount++;
+          const row = document.createElement('div');
+          row.style.cssText = 'padding:6px 10px; cursor:pointer; border-bottom:1px solid var(--border-sheet); transition:background 0.15s ease; display:flex; align-items:center; gap:6px;';
+          row.innerHTML = `
+            <span style="display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%; background:rgba(2,132,199,0.12); color:#0284c7; flex-shrink:0;">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+            </span>
+            <div style="min-width:0; flex:1;">
+              <div style="font-weight:700; color:var(--text-sheet-title); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                ${n.name}
+              </div>
+              <div style="font-size:9px; color:var(--text-sheet-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                ${n.city} • ${n.country}
+              </div>
+            </div>
+          `;
+          row.onmouseenter = () => { row.style.background = 'var(--bg-sheet-card-hover)'; };
+          row.onmouseleave = () => { row.style.background = 'transparent'; };
+          row.onmousedown = (e) => {
+            e.preventDefault();
+            resultsDiv.style.display = 'none';
+            const input = document.getElementById('map-places-search-input');
+            if (input) input.value = n.name;
+            executeUnifiedZoneSearch(n.name + (n.city ? ', ' + n.city : ''));
+          };
+          resultsDiv.appendChild(row);
+        });
+      }
+
+      // 3. Recomendaciones oficiales de Google Maps Geocoder (para cualquier dirección, calle o punto de la ciudad)
+      if (typeof google !== 'undefined' && google.maps && google.maps.Geocoder) {
+        const geocoder = new google.maps.Geocoder();
+        const geocodeOpts = { address: q };
+        if (activeCountry) {
+          const cc = getCountryCode({ country: activeCountry });
+          if (cc) geocodeOpts.componentRestrictions = { country: cc };
+        }
+
+        geocoder.geocode(geocodeOpts, (geoResults, status) => {
+          if (status === 'OK' && geoResults && geoResults.length > 0) {
+            const googleHeader = document.createElement('div');
+            googleHeader.style.cssText = 'padding:4px 8px; font-size:8px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase; letter-spacing:0.5px; background:var(--bg-sheet-bar); border-bottom:1px solid var(--border-sheet);';
+            googleHeader.textContent = 'Lugares de Google Maps';
+            resultsDiv.appendChild(googleHeader);
+
+            geoResults.slice(0, 4).forEach(gr => {
+              itemsCount++;
+              const row = document.createElement('div');
+              row.style.cssText = 'padding:6px 10px; cursor:pointer; border-bottom:1px solid var(--border-sheet); transition:background 0.15s ease; display:flex; align-items:center; gap:6px;';
+              const mainText = gr.address_components && gr.address_components[0] ? gr.address_components[0].long_name : gr.formatted_address.split(',')[0];
+              row.innerHTML = `
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%; background:rgba(16,185,129,0.12); color:#10b981; flex-shrink:0;">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                </span>
+                <div style="min-width:0; flex:1;">
+                  <div style="font-weight:700; color:var(--text-sheet-title); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                    ${mainText}
+                  </div>
+                  <div style="font-size:9px; color:var(--text-sheet-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                    ${gr.formatted_address}
+                  </div>
+                </div>
+              `;
+              row.onmouseenter = () => { row.style.background = 'var(--bg-sheet-card-hover)'; };
+              row.onmouseleave = () => { row.style.background = 'transparent'; };
+              row.onmousedown = (e) => {
+                e.preventDefault();
+                resultsDiv.style.display = 'none';
+                const input = document.getElementById('map-places-search-input');
+                if (input) input.value = mainText;
+                executeUnifiedZoneSearch(gr.formatted_address);
+              };
+              resultsDiv.appendChild(row);
+            });
+          }
+        });
+      }
+
+      // Si no hay resultados de ningún tipo:
+      if (itemsCount === 0) {
+        resultsDiv.innerHTML = '<div style="padding:8px 10px; color:var(--text-sheet-muted); text-align:center; font-style:italic;">Escribí para buscar tiendas, barrios o presiona Enter</div>';
+      }
+    }
+
+    function initMapPlacesSearch() {
+      // Las recomendaciones en vivo se manejan por handleMapPlacesSearchInput (oninput)
+    }
+
+    function parseAndDrawRawShapeQuery(q) {
+      if (!q) return false;
+      const str = q.trim();
+
+      // 1. Detectar si es GeoJSON
+      if ((str.startsWith('{') && str.endsWith('}')) || (str.includes('"type"') && str.includes('"coordinates"'))) {
+        try {
+          const parsed = JSON.parse(str);
+          let coordinates = null;
+          let type = parsed.type;
+
+          if (type === 'FeatureCollection' && parsed.features && parsed.features[0]) {
+            coordinates = parsed.features[0].geometry.coordinates;
+            type = parsed.features[0].geometry.type;
+          } else if (type === 'Feature' && parsed.geometry) {
+            coordinates = parsed.geometry.coordinates;
+            type = parsed.geometry.type;
+          } else if (type === 'Polygon' || type === 'MultiPolygon') {
+            coordinates = parsed.coordinates;
+          }
+
+          if (coordinates) {
+            let path = [];
+            if (type === 'Polygon') {
+              path = coordinates[0].map(c => ({ lat: Number(c[1]), lng: Number(c[0]) }));
+            } else if (type === 'MultiPolygon') {
+              path = coordinates[0][0].map(c => ({ lat: Number(c[1]), lng: Number(c[0]) }));
+            }
+            if (path.length >= 3) {
+              drawImportedCustomPolygon(path, 'Shape GeoJSON Pegado');
+              return true;
+            }
+          }
+        } catch(eJson) {}
+      }
+
+      // 2. Detectar si es WKT (POLYGON(...) o MULTIPOLYGON(...))
+      const upperStr = str.toUpperCase();
+      if (upperStr.startsWith('POLYGON') || upperStr.startsWith('MULTIPOLYGON')) {
+        try {
+          const matches = str.match(/-?\d+\.\d+\s+-?\d+\.\d+/g);
+          if (matches && matches.length >= 3) {
+            const path = matches.map(pt => {
+              const parts = pt.trim().split(/\s+/);
+              const p1 = parseFloat(parts[0]);
+              const p2 = parseFloat(parts[1]);
+              if (Math.abs(p1) > Math.abs(p2)) return { lat: p2, lng: p1 };
+              return { lat: p1, lng: p2 };
+            });
+            drawImportedCustomPolygon(path, 'Shape WKT Pegado');
+            return true;
+          }
+        } catch(eWkt) {}
+      }
+
+      // 3. Detectar si es array JSON de coordenadas [[lat, lng], ...]
+      if (str.startsWith('[') && str.endsWith(']')) {
+        try {
+          const arr = JSON.parse(str);
+          if (Array.isArray(arr) && arr.length >= 3) {
+            const path = arr.map(pt => {
+              if (Array.isArray(pt)) {
+                const p1 = parseFloat(pt[0]);
+                const p2 = parseFloat(pt[1]);
+                if (Math.abs(p1) > Math.abs(p2)) return { lat: p2, lng: p1 };
+                return { lat: p1, lng: p2 };
+              }
+              return { lat: parseFloat(pt.lat), lng: parseFloat(pt.lng) };
+            }).filter(p => !isNaN(p.lat) && !isNaN(p.lng));
+
+            if (path.length >= 3) {
+              drawImportedCustomPolygon(path, 'Coordenadas Pegadas');
+              return true;
+            }
+          }
+        } catch(eArr) {}
+      }
+
+      return false;
+    }
+
+    function drawImportedCustomPolygon(path, label = 'Shape Importado') {
+      clearCustomDrawnZone();
+
+      const poly = new google.maps.Polygon({
+        paths: path,
+        map: map,
+        strokeColor: '#0284c7',
+        strokeOpacity: 0.95,
+        strokeWeight: 2.8,
+        fillColor: '#0284c7',
+        fillOpacity: 0.22,
+        editable: true,
+        draggable: false,
+        zIndex: 100
+      });
+
+      customDrawnOverlay = poly;
+      customDrawnType = 'polygon';
+
+      poly.addListener('mouseup', () => analyzeCustomDrawnZone(poly, 'polygon'));
+      poly.addListener('click', () => {
+        const card = document.getElementById('custom-zone-card');
+        if (card) card.style.display = 'block';
+      });
+
+      // Encuadrar el mapa en el shape pegado
+      const b = new google.maps.LatLngBounds();
+      path.forEach(pt => b.extend(new google.maps.LatLng(pt.lat, pt.lng)));
+      if (map) map.fitBounds(b);
+
+      analyzeCustomDrawnZone(poly, 'polygon');
+
+      const clrBtn = document.getElementById('btn-clear-drawn-zone');
+      if (clrBtn) clrBtn.style.display = 'inline-flex';
+
+      const sInput = document.getElementById('map-places-search-input');
+      if (sInput) sInput.value = label;
+
+      showToast(`Shape importado y trazado en el mapa (${path.length} vértices)`, 'success');
+    }
+
+    window.executeUnifiedZoneSearch = function(query) {
+      const q = String(query || '').trim();
+      if (!q) {
+        showToast('Escribí el nombre de una tienda, barrio o pegá un shape', 'warning');
+        return;
+      }
+      const resultsDiv = document.getElementById('neighborhood-poly-results');
+      if (resultsDiv) resultsDiv.style.display = 'none';
+
+      // 0. PRIORIDAD 0: ¿Es un shape completo pegado en el buscador? (GeoJSON, WKT o coordenadas)
+      if (parseAndDrawRawShapeQuery(q)) {
+        return;
+      }
+
+      const qLower = q.toLowerCase();
+
+      // 1. PRIORIDAD 1: ¿Es una tienda de PedidosYa? (Nombre o ID)
+      const matchedStore = allWarehouses.find(w => {
+        const name = (w.warehouse_name || '').toLowerCase();
+        const id = String(w.warehouse_id || '').toLowerCase();
+        return name === qLower || id === qLower || name.includes(qLower) || id.includes(qLower);
+      });
+
+      if (matchedStore) {
+        selectedWarehouseIds.clear();
+        selectedWarehouseIds.add(String(matchedStore.warehouse_id).trim());
+        manuallyDeselectedIds.clear();
+
+        const countryEl = document.getElementById('filter-country');
+        if (countryEl && matchedStore.country && countryEl.value !== matchedStore.country) {
+          countryEl.value = matchedStore.country;
+          syncComboboxDisplay('country');
+        }
+
+        renderWarehouseCards();
+        updateSelectionAndRefresh();
+
+        const pos = getWarehousePosition(matchedStore);
+        if (pos && map) {
+          map.panTo(pos);
+          map.setZoom(15);
+          showWarehouseDetailInfoWindow(matchedStore, pos);
+        }
+        showToast(`Tienda encontrada: ${matchedStore.warehouse_name} (${matchedStore.country})`, 'success');
+        return;
+      }
+
+      // 2. ¿Es una ciudad en la base de PedidosYa? (ej: "Lima", "Córdoba", "Montevideo", "Santiago")
+      const matchingCityStores = allWarehouses.filter(w => {
+        const c = (w.city || '').toLowerCase().trim();
+        return c === qLower || c.includes(qLower);
+      });
+
+      if (matchingCityStores.length > 0) {
+        const targetCountry = matchingCityStores[0].country;
+        const targetCity = matchingCityStores[0].city;
+
+        selectedWarehouseIds.clear();
+        matchingCityStores.forEach(w => selectedWarehouseIds.add(String(w.warehouse_id).trim()));
+        manuallyDeselectedIds.clear();
+
+        const countryEl = document.getElementById('filter-country');
+        if (countryEl && targetCountry && countryEl.value !== targetCountry) {
+          countryEl.value = targetCountry;
+          onCountryChange(targetCountry);
+        }
+
+        const cityEl = document.getElementById('filter-city');
+        if (cityEl && targetCity) {
+          cityEl.value = targetCity;
+          syncComboboxDisplay('city');
+        }
+
+        renderWarehouseCards();
+        updateSelectionAndRefresh();
+
+        if (map) {
+          const b = new google.maps.LatLngBounds();
+          matchingCityStores.forEach(w => {
+            const pos = getWarehousePosition(w);
+            if (pos) b.extend(new google.maps.LatLng(pos.lat, pos.lng));
+          });
+          map.fitBounds(b);
+        }
+
+        showToast(`Ciudad ${targetCity} seleccionada (${matchingCityStores.length} almacenes marcados)`, 'success');
+        return;
+      }
+
+      // 3. ¿Es un barrio o zona en la base de PedidosYa? (ej: "Miraflores", "Palermo", "Belgrano")
+      const matchingNeighStores = allWarehouses.filter(w => {
+        const n = (w.neighborhood || '').toLowerCase().trim();
+        return n === qLower || n.includes(qLower);
+      });
+
+      if (matchingNeighStores.length > 0) {
+        const targetCountry = matchingNeighStores[0].country;
+        const targetCity = matchingNeighStores[0].city;
+        const targetNeigh = matchingNeighStores[0].neighborhood;
+
+        selectedWarehouseIds.clear();
+        matchingNeighStores.forEach(w => selectedWarehouseIds.add(String(w.warehouse_id).trim()));
+        manuallyDeselectedIds.clear();
+
+        const countryEl = document.getElementById('filter-country');
+        if (countryEl && targetCountry && countryEl.value !== targetCountry) {
+          countryEl.value = targetCountry;
+          onCountryChange(targetCountry);
+        }
+
+        const cityEl = document.getElementById('filter-city');
+        if (cityEl && targetCity) {
+          cityEl.value = targetCity;
+          syncComboboxDisplay('city');
+        }
+
+        const neighEl = document.getElementById('filter-neighborhood');
+        if (neighEl && targetNeigh) {
+          neighEl.value = targetNeigh;
+          syncComboboxDisplay('neighborhood');
+        }
+
+        renderWarehouseCards();
+        updateSelectionAndRefresh();
+
+        if (map) {
+          const b = new google.maps.LatLngBounds();
+          matchingNeighStores.forEach(w => {
+            const pos = getWarehousePosition(w);
+            if (pos) b.extend(new google.maps.LatLng(pos.lat, pos.lng));
+          });
+          map.fitBounds(b);
+        }
+
+        showToast(`Barrio ${targetNeigh} seleccionado (${matchingNeighStores.length} almacenes marcados)`, 'success');
+        return;
+      }
+
+      // 3. PRIORIDAD 3: Dirección de Google Maps o límites catastrales
+      searchAndDrawNeighborhoodPolygon(q);
+    };
+
+    function searchGoogleMapsZone(query) {
+      const q = String(query || '').trim();
+      if (!q || typeof google === 'undefined' || !google.maps) return;
+
+      const geocoder = new google.maps.Geocoder();
+      const countryEl = document.getElementById('filter-country');
+      const activeCountry = countryEl ? countryEl.value : '';
+      const geocodeOpts = { address: q };
+
+      if (activeCountry) {
+        const cc = getCountryCode({ country: activeCountry });
+        if (cc) geocodeOpts.componentRestrictions = { country: cc };
+      }
+
+      geocoder.geocode(geocodeOpts, (results, status) => {
+        if (status === 'OK' && results && results[0]) {
+          const res = results[0];
+          if (res.geometry.viewport) {
+            map.fitBounds(res.geometry.viewport);
+          } else {
+            map.panTo(res.geometry.location);
+            map.setZoom(15);
+          }
+
+          // Crear zona circular de análisis de entrega (1.2 km de radio)
+          if (customDrawnOverlay) customDrawnOverlay.setMap(null);
+          if (customZonePolygon) { customZonePolygon.setMap(null); customZonePolygon = null; }
+
+          customDrawnOverlay = new google.maps.Circle({
+            map: map,
+            center: res.geometry.location,
+            radius: 1200,
+            strokeColor: '#0284c7',
+            strokeOpacity: 0.9,
+            strokeWeight: 2.2,
+            fillColor: '#0284c7',
+            fillOpacity: 0.22,
+            editable: true
+          });
+          customDrawnType = 'circle';
+
+          customDrawnOverlay.addListener('radius_changed', () => analyzeCustomDrawnZone(customDrawnOverlay, 'circle'));
+          customDrawnOverlay.addListener('center_changed', () => analyzeCustomDrawnZone(customDrawnOverlay, 'circle'));
+
+          const clearBtn = document.getElementById('btn-clear-drawn-zone');
+          if (clearBtn) clearBtn.style.display = 'inline-flex';
+
+          analyzeCustomDrawnZone(customDrawnOverlay, 'circle');
+          showToast(`Zona marcada: ${res.formatted_address.split(',')[0]} (1.2 km radio analizado)`, 'success');
+        } else {
+          showToast(`No se encontró la zona "${q}". Intentá con otro nombre.`, 'warning');
+        }
+      });
+    }
+
+    // ── Atajos de Teclado: 'w' abre panel, 'q' lo cierra, 'e' centra tiendas, 1-9 regulan el zoom ──
+    const NUMERIC_ZOOM_LEVELS = {
+      '1': 10,
+      '2': 11,
+      '3': 12,
+      '4': 13,
+      '5': 14,
+      '6': 15,
+      '7': 16,
+      '8': 17,
+      '9': 18,
+      '0': 12
+    };
+
+    function cycleCountry() {
+      const select = document.getElementById('filter-country');
+      if (!select || select.options.length <= 1) return;
+
+      let nextIndex = select.selectedIndex + 1;
+      if (nextIndex >= select.options.length) {
+        nextIndex = 1;
+      }
+      select.selectedIndex = nextIndex;
+      const nextCountry = select.value;
+      onCountryChange(nextCountry);
+      showToast(`País: ${nextCountry || 'Todos los países'}`, 'info');
+    }
+
+    function cycleCity() {
+      const select = document.getElementById('filter-city');
+      if (!select || select.options.length <= 1) {
+        showToast('No hay más ciudades disponibles en este país.', 'info');
+        return;
+      }
+
+      let nextIndex = select.selectedIndex + 1;
+      if (nextIndex >= select.options.length) {
+        nextIndex = 1;
+      }
+      select.selectedIndex = nextIndex;
+      const nextCity = select.value;
+      onCityChange(nextCity);
+      showToast(`Ciudad: ${nextCity || 'Todas las ciudades'}`, 'info');
+    }
+
+    function cycleWarehouse() {
+      const filtered = getCurrentlyFilteredWarehouses();
+      if (!filtered || filtered.length === 0) {
+        showToast('No hay almacenes disponibles con el filtro actual.', 'warning');
+        return;
+      }
+
+      const currentId = selectedWarehouseIds.size > 0 ? Array.from(selectedWarehouseIds)[0] : null;
+      let currIdx = filtered.findIndex(w => String(w.warehouse_id).trim() === String(currentId).trim());
+      
+      let nextIdx = (currIdx + 1) % filtered.length;
+      if (nextIdx < 0) nextIdx = 0;
+      const nextWh = filtered[nextIdx];
+      const nextId = String(nextWh.warehouse_id).trim();
+
+      selectedWarehouseIds.clear();
+      selectedWarehouseIds.add(nextId);
+      manuallyDeselectedIds.delete(nextId);
+
+      const pos = getWarehousePosition(nextWh);
+      if (pos && map) {
+        map.panTo(pos);
+        if (map.getZoom() < 14) map.setZoom(14);
+      }
+
+      renderWarehouseCards();
+      updateSelectionAndRefresh();
+      showToast(`Tienda (${nextIdx + 1}/${filtered.length}): ${nextWh.warehouse_name}`, 'info');
+    }
+
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) {
+        return;
+      }
+      if (e.key === 'w' || e.key === 'W') {
+        toggleBottomSheet(true);
+      } else if (e.key === 'q' || e.key === 'Q') {
+        toggleBottomSheet(false);
+      } else if (e.key === 'e' || e.key === 'E') {
+        centerMapOnSelected();
+        showToast('Mapa centrado en tiendas seleccionadas', 'info');
+      } else if (e.key === 'r' || e.key === 'R') {
+        toggleRingsVisibility();
+      } else if (e.key === 'g' || e.key === 'G') {
+        toggleGridVisibility();
+      } else if (e.key === 'b' || e.key === 'B') {
+        toggleBoundaryCableVisibility();
+      } else if (e.key === 's' || e.key === 'S') {
+        toggleSharedShapesVisibility();
+      } else if (e.key === 'd' || e.key === 'D') {
+        toggleDisputeZonesVisibility();
+      } else if (e.key === 'a' || e.key === 'A') {
+        toggleViewportFilter();
+      } else if (e.key === '/') {
+        const input = document.getElementById('map-places-search-input');
+        if (input) {
+          e.preventDefault();
+          input.focus();
+          input.select();
+        }
+      } else if (e.key === 'p' || e.key === 'P' || e.key === 'u' || e.key === 'U') {
+        cycleCountry();
+      } else if (e.key === 'c' || e.key === 'C' || e.key === 'i' || e.key === 'I') {
+        cycleCity();
+      } else if (e.key === 'o' || e.key === 'O') {
+        cycleWarehouse();
+      } else if (NUMERIC_ZOOM_LEVELS[e.key] !== undefined) {
+        if (map) {
+          const targetZoom = NUMERIC_ZOOM_LEVELS[e.key];
+          map.setZoom(targetZoom);
+          showToast(`Zoom: Nivel ${e.key} (${targetZoom}x)`, 'info');
+        }
+      }
+    });
+
+    // ── Autofiltrado y Autocarga por zona visible del mapa (Viewport - Activo por defecto) ──
+    function toggleViewportFilter(active) {
+      if (active !== undefined) {
+        isViewportFilterActive = active;
+      } else {
+        const toggle = document.getElementById('viewport-filter-toggle');
+        isViewportFilterActive = !toggle.checked;
+        toggle.checked = isViewportFilterActive;
+      }
+
+      const toggle = document.getElementById('viewport-filter-toggle');
+      if (toggle) toggle.checked = isViewportFilterActive;
+
+      showToast(
+        isViewportFilterActive
+          ? 'Autocarga activada (A): explorando tiendas visibles dinámicamente'
+          : 'Autocarga desactivada (A)',
+        'info'
+      );
+
+      if (isViewportFilterActive) {
+        manuallyDeselectedIds.clear();
+        applyViewportAutoload();
+      } else {
+        // Al desactivar el autofiltrado, seleccionar y dibujar automáticamente todas las tiendas del filtro actual
+        const filtered = getCurrentlyFilteredWarehouses();
+        manuallyDeselectedIds.clear();
+        filtered.forEach(w => {
+          selectedWarehouseIds.add(String(w.warehouse_id).trim());
+        });
+        renderWarehouseCards();
+        drawWarehousesOnMap(true);
+      }
+    }
+
+    // ── Mini Indicador de Carga de Shape ──
+    let activeShapeRequestsCount = 0;
+
+    function showShapeLoading(show, customText) {
+      if (show) {
+        activeShapeRequestsCount++;
+      } else {
+        activeShapeRequestsCount = Math.max(0, activeShapeRequestsCount - 1);
+      }
+      const pill = document.getElementById('shape-loading-pill');
+      const textEl = document.getElementById('shape-loading-text');
+      if (textEl && customText) {
+        textEl.textContent = customText;
+      } else if (textEl && !customText && show) {
+        textEl.textContent = 'Cargando shape...';
+      }
+      if (pill) {
+        pill.style.display = (activeShapeRequestsCount > 0) ? 'flex' : 'none';
+      }
+    }
+
+    function applyMonthWarehouseStatus(monthDate) {
+      if (!monthDate) return;
+      const statusMap = (initialData && initialData.monthlyStatus && initialData.monthlyStatus[monthDate]) || {};
+      allWarehouses.forEach(w => {
+        const idStr = String(w.warehouse_id).trim();
+        const st = statusMap[idStr] || statusMap[w.warehouse_id];
+        if (st) {
+          w.is_active = (st.is_active !== undefined) ? Boolean(st.is_active) : w.is_active;
+          w.orders = st.orders || w.orders || 0;
+          w.peya_users = st.peya_users || w.peya_users || 0;
+          w.covered_maus = st.covered_maus || w.covered_maus || 0;
+          w.dmart_users = st.dmart_users || w.dmart_users || 0;
+          w.in_zone_orders = st.in_zone_orders || w.in_zone_orders || 0;
+          w.out_zone_orders = st.out_zone_orders || w.out_zone_orders || 0;
+          w.in_zone_users = st.in_zone_users || w.in_zone_users || 0;
+          w.out_zone_users = st.out_zone_users || w.out_zone_users || 0;
+          w.active_partners_in_month = st.active_partners_in_month || w.active_partners_in_month || 0;
+          w.total_enabled_partners = st.total_enabled_partners || w.total_enabled_partners || 1;
+          if (st.all_partners_display) w.all_partners_display = st.all_partners_display;
+
+          // Penetración dinámica por mes
+          if (w.covered_maus > 0 && w.dmart_users > 0) {
+            w.penetration_pct = Number(((w.dmart_users / w.covered_maus) * 100).toFixed(1));
+          } else if (st.penetration_pct) {
+            w.penetration_pct = Number(st.penetration_pct);
+          } else if (w.dmart_users && w.peya_users) {
+            w.penetration_pct = Number(((w.dmart_users / Math.max(1, w.peya_users)) * 100).toFixed(1));
+          } else {
+            w.penetration_pct = 0;
+          }
+        }
+      });
+    }
+
+    // ============================================================
+    // PIPELINE DE PROCESAMIENTO INICIAL DE DATOS (DATA ORCHESTRATION)
+    // Transforma el payload inicial de Google Sheets / BigQuery
+    // y configura la interfaz de usuario en tiempo récord (0 ms).
+    // ============================================================
+
+    /**
+     * Valida la estructura básica del payload recibido desde el servidor
+     */
+    function validateInitialPayload(data) {
+      if (!data) {
+        window.logLiveDebug('ERROR: Objeto data es nulo o indefinido', 'error');
+        return false;
+      }
+      if (data.error) {
+        window.logLiveDebug('ERROR devuelto por el backend: ' + data.error, 'error');
+        showToast('Error backend: ' + data.error, 'error');
+        return false;
+      }
+      if (!data.warehouses || !Array.isArray(data.warehouses) || data.warehouses.length === 0) {
+        window.logLiveDebug('ERROR: data.warehouses está vacío. Verifica la pestaña 1. WHS data.', 'error');
+        showToast('No se recibieron almacenes del servidor. Verifica la pestaña 1. WHS data.', 'error');
+        return false;
+      }
+      return true;
+    }
+
+    /**
+     * Sincroniza la telemetría de usuario y contadores de auditoría
+     */
+    function syncTelemetryAndAudit(data) {
+      if (data.authWarning) {
+        showToast(data.authWarning, 'warning');
+      }
+      if (typeof window.updateBigQueryBytesCounter === 'function') {
+        window.updateBigQueryBytesCounter(data.monthBytesProcessed || 0);
+      }
+      if (data.savedZones && Array.isArray(data.savedZones)) {
+        window.SHARED_ZONES_LIST = data.savedZones;
+        if (typeof updateSharedZonesCounter === 'function') updateSharedZonesCounter();
+      }
+      try {
+        if (typeof google !== 'undefined' && google.script && google.script.run) {
+          google.script.run.logMapsterTelemetry({
+            accion: 'Carga Explorer',
+            pagina: 'explorer',
+            mes: data.defaultMonth,
+            detalles: `${allWarehouses.length} tiendas cargadas`
+          });
+        }
+      } catch(e) {}
+    }
+
+    /**
+     * Puebla los selectores geográficos excluyendo países inactivos o de prueba
+     */
+    function populateGeographicFilters(data) {
+      const excludedCountries = new Set(['desconocido', 'costa rica', 'cr']);
+      const cleanCountries = (data.countries || []).filter(c => c && !excludedCountries.has(String(c).toLowerCase().trim()));
+      const cleanCities = data.cities || [];
+      const cleanNeighborhoods = data.neighborhoods || [];
+
+      // A menos que se filtre un país, mostrar todas las ciudades y todos los barrios de la red
+      const allCities = [...new Set(allWarehouses.map(w => w.city).filter(Boolean))].sort();
+      const allNeighborhoods = [...new Set(allWarehouses.map(w => w.neighborhood).filter(Boolean))].sort();
+
+      populateSelect('filter-country', cleanCountries.map(c => ({ id: c, name: c })), 'id', 'name', 'Todos los países');
+      populateSelect('filter-city', allCities.map(c => ({ id: c, name: c })), 'id', 'name', 'Todas las ciudades');
+      populateSelect('filter-neighborhood', allNeighborhoods.map(n => ({ id: n, name: n })), 'id', 'name', 'Todas las zonas');
+    }
+
+    /**
+     * Inicializa los meses disponibles y sincroniza la fecha activa principal
+     */
+    function initializeAvailableMonths(data) {
+      allAvailableMonths = data.months || [];
+      populateSelect('filter-month', allAvailableMonths, 'month_date', 'month_label');
+      populateSelect('kpi-month-select', allAvailableMonths, 'month_date', 'month_label');
+
+      currentMonth = data.defaultMonth || (data.months && data.months[0] && data.months[0].month_date) || '2026-10-01';
+      window.logLiveDebug(`Mes principal: ${currentMonth}. Total meses disponibles: ${allAvailableMonths.length}`);
+
+      applyMonthWarehouseStatus(currentMonth);
+
+      activeOverlayMonths.clear();
+      if (currentMonth) activeOverlayMonths.add(currentMonth);
+      renderUnifiedDateControls();
+
+      // Forzar actualización visual del botón para quitar 'Cargando fechas...' inmediatamente
+      const selectedView = document.getElementById('unified-date-selected-view');
+      if (selectedView) {
+        const primObj = allAvailableMonths.find(m => (m.month_date || m) === currentMonth);
+        const primLabel = primObj ? (primObj.month_label || currentMonth) : currentMonth;
+        selectedView.innerHTML = `
+          <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#ea044e; box-shadow:0 0 4px #ea044e; flex-shrink:0;"></span>
+          <span style="font-weight:700; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${primLabel}</span>
+        `;
+        window.logLiveDebug(`Selector visible de fecha actualizado a: "${primLabel}"`, 'success');
+      }
+    }
+
+    /**
+     * Determina la tienda por defecto a enfocar (Microcentro II o primera activa)
+     */
+    function resolveDefaultTargetStore(warehouses) {
+      const microcentro = warehouses.find(w => {
+        const name = (w.warehouse_name || '').toLowerCase();
+        const id = String(w.warehouse_id || '').toLowerCase();
+        return name.includes('506') || name.includes('microcentro_ii') || id.includes('506') || id.includes('microcentro_ii');
+      });
+      return microcentro || warehouses.find(w => w.is_active) || warehouses[0];
+    }
+
+    /**
+     * Precarga polígonos GeoJSON en caché local de memoria para navegación sin latencia
+     */
+    function warmupPreloadedPolygons(polygonsList, targetMonth) {
+      if (!polygonsList || !Array.isArray(polygonsList)) return;
+      polygonsList.forEach(pData => {
+        const whId = String(pData.warehouse_id).trim();
+        CLIENT_MEMORY_CACHE.polygons.set(`${whId}__${targetMonth}`, pData);
+        if (allAvailableMonths && allAvailableMonths.length > 0) {
+          allAvailableMonths.forEach(m => {
+            const mDate = m.month_date || m;
+            CLIENT_MEMORY_CACHE.polygons.set(`${whId}__${mDate}`, pData);
+          });
+        }
+      });
+      window.logLiveDebug(`Polígonos pre-cargados en caché: ${polygonsList.length}`);
+    }
+
+    function processInitialData(data) {
+      if (typeof hideLoading === 'function') hideLoading();
+      window.logLiveDebug('processInitialData iniciado con ' + (data && data.warehouses ? data.warehouses.length : 0) + ' tiendas');
+      try {
+        if (!validateInitialPayload(data)) return;
+
+        initialData = data;
+        allWarehouses = data.warehouses;
+        window.logLiveDebug(`allWarehouses asignado: ${allWarehouses.length} almacenes`, 'success');
+
+        // Mostrar fecha de última actualización del Sheets en la barra de tiendas activas
+        const updateTextEl = document.getElementById('sheet-last-update-text');
+        if (updateTextEl) {
+          const upDate = (data && data.sheetsLastUpdated) ? data.sheetsLastUpdated : '';
+          updateTextEl.textContent = upDate ? `Actualizado: ${upDate}` : 'Actualizado: Reciente';
+        }
+
+        syncTelemetryAndAudit(data);
+        populateGeographicFilters(data);
+        initializeAvailableMonths(data);
+
+        // Seleccionar tienda inicial por defecto
+        const defaultTarget = resolveDefaultTargetStore(allWarehouses);
+        if (defaultTarget) {
+          selectedWarehouseIds.clear();
+          selectedWarehouseIds.add(String(defaultTarget.warehouse_id).trim());
+          window.logLiveDebug(`Almacén por defecto seleccionado: ${defaultTarget.warehouse_name}`);
+        }
+
+        // Calentar caché de polígonos GeoJSON
+        warmupPreloadedPolygons(data.preloadedPolygons, currentMonth);
+
+        // Configurar filtros iniciales por defecto (mostrar siempre activas y Autofiltrar ON)
+        selectedPartnerFilter = 'ALL';
+        selectedStatusFilter = 'ACTIVE';
+        isViewportFilterActive = true;
+
+        const vpToggle = document.getElementById('viewport-filter-toggle');
+        if (vpToggle) vpToggle.checked = true;
+
+        updateActiveFilterToggleUi();
+        updateVerticalTriggerView();
+        renderPartnerSmartFilterOptions();
+        renderWarehouseCards();
+        window.logLiveDebug(`renderWarehouseCards ejecutado. Tarjetas en pantalla: ${document.querySelectorAll('.whs-card').length}`, 'success');
+
+        updateSelectionAndRefresh();
+
+        // ── RESTAURAR ÚLTIMA VISTA O DETECTAR PAÍS ACTUAL POR IP ──
+        restoreLastViewOrGeoIP(defaultTarget);
+
+        // Guardar en sessionStorage para respuesta instantánea (5ms) al volver de Analytics o Benchmark
+        try {
+          sessionStorage.setItem('mapster_initial_data', JSON.stringify(data));
+        } catch(eStore) {}
+
+        window.logLiveDebug('Inicialización de StoreExplorer completada con éxito al 100%', 'success');
+      } catch(renderErr) {
+        window.logLiveDebug('EXCEPCION en processInitialData: ' + renderErr.message + '\n' + (renderErr.stack || ''), 'error');
+        console.error('[Mapster 2 Error al procesar datos iniciales]:', renderErr);
+        showToast('Error al inicializar datos en el cliente: ' + renderErr.message, 'error');
+      }
+    }
+
+    // ── Restaurar última vista guardada o detectar país/ciudad por IP ──
+    function restoreLastViewOrGeoIP(defaultTarget) {
+      let restored = false;
+      try {
+        const saved = localStorage.getItem('allmap_last_camera_view');
+        if (saved) {
+          const vs = JSON.parse(saved);
+          if (vs && !isNaN(vs.lat) && !isNaN(vs.lng) && vs.zoom) {
+            window.logLiveDebug(`[Memoria de Vista] Restaurando última ubicación guardada: [${vs.lat}, ${vs.lng}] zoom ${vs.zoom} (${vs.city || vs.country || 'Zona previa'})`, 'success');
+
+            // 1. Restaurar País y Ciudad
+            if (vs.country) {
+              const countryEl = document.getElementById('filter-country');
+              if (countryEl) {
+                countryEl.value = vs.country;
+                syncComboboxDisplay('country');
+                const filteredCities = allWarehouses.filter(w => w.country === vs.country).map(w => w.city);
+                const uniqueCities = [...new Set(filteredCities)].sort();
+                populateSelect('filter-city', uniqueCities.map(c => ({ id: c, name: c })), 'id', 'name', 'Todas las ciudades');
+              }
+            }
+            if (vs.city) {
+              const cityEl = document.getElementById('filter-city');
+              if (cityEl) {
+                cityEl.value = vs.city;
+                syncComboboxDisplay('city');
+              }
+            }
+
+            // 2. Restaurar tiendas seleccionadas
+            if (Array.isArray(vs.selectedStores) && vs.selectedStores.length > 0) {
+              selectedWarehouseIds.clear();
+              vs.selectedStores.forEach(id => selectedWarehouseIds.add(String(id).trim()));
+              manuallyDeselectedIds.clear();
+            }
+
+            // 3. Posicionar el mapa en el lugar exacto donde lo dejó
+            if (map) {
+              map.setCenter({ lat: vs.lat, lng: vs.lng });
+              map.setZoom(vs.zoom);
+            }
+
+            renderWarehouseCards();
+            updateSelectionAndRefresh();
+            restored = true;
+          }
+        }
+      } catch(err) {
+        console.warn('[Memoria de Vista] Error leyendo última vista:', err);
+      }
+
+      // Si no había vista previa guardada, enfocar en el país/ciudad donde se encuentra el usuario (GeoIP)
+      if (!restored) {
+        window.logLiveDebug('[Memoria de Vista] Sin vista previa en almacenamiento local. Detectando ubicación actual por IP...', 'info');
+        autoDetectUserLocationAndFocus(defaultTarget);
+      }
+    }
+
+    // ── Detección Silenciosa de Geolocalización por IP del Usuario ──
+    function autoDetectUserLocationAndFocus(fallbackStore) {
+      function applyGeoLocation(geoCountry, geoCity) {
+        if (!geoCountry) return;
+
+        window.logLiveDebug(`[GeoIP] Ubicación detectada: ${geoCity ? geoCity + ', ' : ''}${geoCountry}`, 'info');
+
+        // Buscar coincidencia de país en allWarehouses
+        const matchedCountryStores = allWarehouses.filter(w => {
+          const c = String(w.country || '').trim().toLowerCase();
+          const q = geoCountry.toLowerCase();
+          return c === q || c.includes(q) || q.includes(c);
+        });
+
+        if (matchedCountryStores.length === 0) return; // Si no opera en ese país, conservar Microcentro
+
+        const countryOfficial = matchedCountryStores[0].country;
+        const countryEl = document.getElementById('filter-country');
+        if (countryEl && countryEl.value !== countryOfficial) {
+          countryEl.value = countryOfficial;
+          onCountryChange(countryOfficial);
+        }
+
+        // Buscar coincidencia de ciudad en ese país
+        let matchedCityStores = [];
+        if (geoCity) {
+          const qCity = geoCity.toLowerCase();
+          matchedCityStores = matchedCountryStores.filter(w => {
+            const city = String(w.city || '').trim().toLowerCase();
+            return city === qCity || city.includes(qCity) || qCity.includes(city);
+          });
+        }
+
+        // Tiendas candidatas: las de la ciudad detectada o las del país en su defecto
+        const candidateStores = (matchedCityStores.length > 0) ? matchedCityStores : matchedCountryStores;
+
+        // Seleccionar la tienda con mayor volumen de órdenes / principal de esa ciudad
+        const activeCandidates = candidateStores.filter(w => isWarehouseActiveInMonth(w));
+        const bestStore = activeCandidates.sort((a, b) => (b.orders || 0) - (a.orders || 0))[0] || candidateStores[0];
+
+        if (bestStore) {
+          selectedWarehouseIds.clear();
+          selectedWarehouseIds.add(String(bestStore.warehouse_id).trim());
+          manuallyDeselectedIds.clear();
+
+          const cityEl = document.getElementById('filter-city');
+          if (cityEl && bestStore.city) {
+            cityEl.value = bestStore.city;
+          }
+
+          renderWarehouseCards();
+          updateSelectionAndRefresh();
+
+          const pos = getWarehousePosition(bestStore);
+          if (pos && map) {
+            map.panTo(pos);
+            map.setZoom(14);
+          }
+
+          showToast(`Ubicación detectada: ${bestStore.city || countryOfficial} • Tienda: ${bestStore.warehouse_name}`, 'success');
+        }
+      }
+
+      // 1. Revisar caché local de las últimas 24hs para respuesta instantánea (0 ms)
+      try {
+        const raw = localStorage.getItem('mapster_user_geo');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.country && (Date.now() - parsed.timestamp < 24 * 3600 * 1000)) {
+            applyGeoLocation(parsed.country, parsed.city);
+            return;
+          }
+        }
+      } catch(e) {}
+
+      // 2. Fallback seguro e inmediato al almacén inicial seleccionado sin llamadas externas bloqueantes
+      if (fallbackStore) {
+        applyGeoLocation(fallbackStore.country, fallbackStore.city);
+      }
+    }
+
+    function fetchInitialData() {
+      window.logLiveDebug('fetchInitialData() iniciado');
+
+      // 0. Si el HTML vino con datos frescos pre-inyectados (__INITIAL_MAPSTER_DATA__), usarlos directamente con máxima prioridad
+      try {
+        if (window.__INITIAL_MAPSTER_DATA__ && window.__INITIAL_MAPSTER_DATA__.warehouses && window.__INITIAL_MAPSTER_DATA__.warehouses.length > 0) {
+          window.logLiveDebug(`Datos instantáneos inyectados en HTML (__INITIAL_MAPSTER_DATA__): ${window.__INITIAL_MAPSTER_DATA__.warehouses.length} almacenes`, 'success');
+          try { sessionStorage.setItem('mapster_initial_data', JSON.stringify(window.__INITIAL_MAPSTER_DATA__)); } catch(e) {}
+          processInitialData(window.__INITIAL_MAPSTER_DATA__);
+          return;
+        }
+      } catch(eInj) {}
+
+      // 0.1 Revisar sessionStorage local del navegador para carga instantánea (solo si incluye shapes pre-cargados)
+      try {
+        const cachedRaw = sessionStorage.getItem('mapster_initial_data');
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (cached && cached.warehouses && cached.warehouses.length > 0 && cached.preloadedPolygons && cached.preloadedPolygons.length > 0) {
+            window.logLiveDebug(`Datos instantáneos desde sessionStorage (${cached.warehouses.length} almacenes, ${cached.preloadedPolygons.length} shapes) en 5ms`, 'success');
+            processInitialData(cached);
+
+            // Revalidación silenciosa en segundo plano sin bloquear al usuario
+            if (typeof google !== 'undefined' && google.script && google.script.run) {
+              google.script.run
+                .withSuccessHandler(freshData => {
+                  if (freshData && freshData.warehouses && freshData.warehouses.length > 0) {
+                    try { sessionStorage.setItem('mapster_initial_data', JSON.stringify(freshData)); } catch(e) {}
+                  }
+                })
+                .getStoreExplorerInitialData();
+            }
+            return;
+          }
+        }
+      } catch(eSess) {}
+
+      // 1. Intentar leer desde el bloque JSON seguro embebido en el HTML
+      let preloaded = window.__INITIAL_MAPSTER_DATA__;
+      if (!preloaded) {
+        const jsonEl = document.getElementById('mapster-initial-json');
+        if (jsonEl && jsonEl.textContent && jsonEl.textContent.trim() !== 'null') {
+          try {
+            preloaded = JSON.parse(jsonEl.textContent);
+            window.__INITIAL_MAPSTER_DATA__ = preloaded;
+          } catch(e) {
+            window.logLiveDebug('Aviso: JSON inicial no válido, usando fallback de red: ' + e.message, 'warn');
+          }
+        }
+      }
+
+      if (preloaded && preloaded.warehouses && preloaded.warehouses.length > 0) {
+        window.logLiveDebug('Datos pre-cargados detectados con ' + preloaded.warehouses.length + ' almacenes (0 ms)', 'success');
+        processInitialData(preloaded);
+        return;
+      }
+
+      window.logLiveDebug('Sin datos embebidos. Llamando a google.script.run.getStoreExplorerInitialData()...', 'info');
+      if (typeof showLoading === 'function') showLoading('Cargando All-Map...');
+
+      if (typeof google === 'undefined' || !google.script || !google.script.run) {
+        window.logLiveDebug('FATAL: google.script.run NO está disponible en este entorno', 'error');
+        if (typeof hideLoading === 'function') hideLoading();
+        return;
+      }
+
+      google.script.run
+        .withSuccessHandler(data => {
+          window.logLiveDebug('Respuesta recibida del backend vía google.script.run', 'success');
+          processInitialData(data);
+        })
+        .withFailureHandler(err => {
+          if (typeof hideLoading === 'function') hideLoading();
+          window.logLiveDebug('ERROR del servidor en getStoreExplorerInitialData: ' + err.message, 'error');
+          showToast('Error conectando con el backend: ' + err.message, 'error');
+        })
+        .getStoreExplorerInitialData();
+    }
+
+    // ============================================================
+    // VENTANA INFERIOR FLOTANTE (FLOATING COCKPIT) CONTROLES
+    // ============================================================
+    function toggleBottomSheet(open) {
+      const sheet = document.getElementById('bottom-sheet');
+      const trigger = document.getElementById('bottom-sheet-trigger');
+      const btnText = document.getElementById('toolbar-sheet-btn-text');
+
+      const isOpen = open !== undefined ? open : !sheet.classList.contains('open');
+
+      if (isOpen) {
+        sheet.classList.add('open');
+        trigger.classList.add('hidden');
+        if (btnText) btnText.textContent = 'Ocultar Panel';
+      } else {
+        sheet.classList.remove('open');
+        trigger.classList.remove('hidden');
+        if (btnText) btnText.textContent = 'Ver Panel';
+      }
+    }
+
+    function toggleExpandSheet() {
+      const sheet = document.getElementById('bottom-sheet');
+      sheet.classList.toggle('expanded');
+    }
+
+    function switchSheetTab(tabId) {
+      document.querySelectorAll('.sheet-tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+
+      const activeBtn = Array.from(document.querySelectorAll('.sheet-tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
+      if (activeBtn) activeBtn.classList.add('active');
+
+      const panel = document.getElementById('tab-' + tabId);
+      if (panel) panel.classList.add('active');
+
+      if (tabId === 'crm') {
+        loadLifecycleData();
+      } else if (tabId === 'anillos') {
+        loadRingsData();
+      } else if (tabId === 'kpis') {
+        loadTotalMetrics();
+      }
+    }
+
+    function centerMapOnCountry(country) {
+      if (!map) return;
+      const targetStores = allWarehouses.filter(w => !country || w.country === country);
+      if (targetStores.length === 0) return;
+
+      const bounds = new google.maps.LatLngBounds();
+      targetStores.forEach(w => {
+        if (w.lat !== null && w.lng !== null && !isNaN(w.lat) && !isNaN(w.lng) && w.lat !== 0) {
+          bounds.extend({ lat: Number(w.lat), lng: Number(w.lng) });
+        }
+      });
+      if (!bounds.isEmpty()) {
+        map.fitBounds(bounds);
+        if (map.getZoom() > 14) map.setZoom(14);
+      }
+    }
+
+    function onCountryChange(country) {
+      syncComboboxDisplay('country');
+      // Si country está vacío ('Todos los países'), mostrar todas las ciudades y todos los barrios de la red global
+      const filteredCities = allWarehouses
+        .filter(w => !country || w.country === country)
+        .map(w => w.city)
+        .filter(Boolean);
+      const uniqueCities = [...new Set(filteredCities)].sort();
+      populateSelect('filter-city', uniqueCities.map(c => ({ id: c, name: c })), 'id', 'name', 'Todas las ciudades');
+
+      const filteredNeighborhoods = allWarehouses
+        .filter(w => !country || w.country === country)
+        .map(w => w.neighborhood)
+        .filter(Boolean);
+      const uniqueNeighborhoods = [...new Set(filteredNeighborhoods)].sort();
+      populateSelect('filter-neighborhood', uniqueNeighborhoods.map(n => ({ id: n, name: n })), 'id', 'name', 'Todas las zonas');
+
+      // 1. Deseleccionar almacenes que no pertenezcan al país seleccionado y purgar del mapa
+      if (country) {
+        const toDeselect = [];
+        selectedWarehouseIds.forEach(id => {
+          const w = allWarehouses.find(item => String(item.warehouse_id).trim() === id);
+          if (w && w.country !== country) {
+            toDeselect.push(id);
+          }
+        });
+        toDeselect.forEach(id => {
+          selectedWarehouseIds.delete(id);
+          removePolygonsForWarehouse(id);
+        });
+
+        // 2. Si no quedó ninguna tienda seleccionada en este país, seleccionar la primera activa
+        const countryStores = allWarehouses.filter(w => w.country === country);
+        const anySelected = countryStores.some(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
+        if (!anySelected && countryStores.length > 0) {
+          const firstActive = countryStores.find(w => isWarehouseActiveInMonth(w)) || countryStores[0];
+          selectedWarehouseIds.add(String(firstActive.warehouse_id).trim());
+        }
+      }
+
+      renderWarehouseCards();
+      renderPartnerSmartFilterOptions();
+      updateSelectionAndRefresh();
+      centerMapOnCountry(country);
+    }
+
+    function onCityChange(city) {
+      syncComboboxDisplay('city');
+      const countryEl = document.getElementById('filter-country');
+      const country = (countryEl && countryEl.value) ? countryEl.value.trim() : '';
+
+      // Actualizar select de barrios/zonas acorde a la ciudad seleccionada (o todos si no hay ciudad filtrada)
+      const filteredNeighborhoods = allWarehouses
+        .filter(w => (!country || w.country === country) && (!city || w.city === city))
+        .map(w => w.neighborhood)
+        .filter(Boolean);
+      const uniqueNeighborhoods = [...new Set(filteredNeighborhoods)].sort();
+      populateSelect('filter-neighborhood', uniqueNeighborhoods.map(n => ({ id: n, name: n })), 'id', 'name', 'Todas las zonas');
+
+      if (city) {
+        const toDeselect = [];
+        selectedWarehouseIds.forEach(id => {
+          const w = allWarehouses.find(item => String(item.warehouse_id).trim() === id);
+          if (w && w.city !== city) {
+            toDeselect.push(id);
+          }
+        });
+        toDeselect.forEach(id => {
+          selectedWarehouseIds.delete(id);
+          removePolygonsForWarehouse(id);
+        });
+
+        const cityStores = allWarehouses.filter(w => w.city === city);
+        const anySelected = cityStores.some(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
+        if (!anySelected && cityStores.length > 0) {
+          const firstActive = cityStores.find(w => isWarehouseActiveInMonth(w)) || cityStores[0];
+          selectedWarehouseIds.add(String(firstActive.warehouse_id).trim());
+        }
+      }
+      renderWarehouseCards();
+      renderPartnerSmartFilterOptions();
+      updateSelectionAndRefresh();
+    }
+
+    function onNeighborhoodChange(neighborhood) {
+      syncComboboxDisplay('neighborhood');
+      if (neighborhood) {
+        const toDeselect = [];
+        selectedWarehouseIds.forEach(id => {
+          const w = allWarehouses.find(item => String(item.warehouse_id).trim() === id);
+          if (w && w.neighborhood !== neighborhood) {
+            toDeselect.push(id);
+          }
+        });
+        toDeselect.forEach(id => {
+          selectedWarehouseIds.delete(id);
+          removePolygonsForWarehouse(id);
+        });
+
+        const zoneStores = allWarehouses.filter(w => w.neighborhood === neighborhood);
+        const anySelected = zoneStores.some(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
+        if (!anySelected && zoneStores.length > 0) {
+          const firstActive = zoneStores.find(w => isWarehouseActiveInMonth(w)) || zoneStores[0];
+          selectedWarehouseIds.add(String(firstActive.warehouse_id).trim());
+        }
+      }
+      renderWarehouseCards();
+      renderPartnerSmartFilterOptions();
+      updateSelectionAndRefresh();
+    }
+
+    function onMonthChange(month) {
+      allRingsData = []; // Purgar caché de anillos para recalcular con los datos del nuevo mes
+      applyMonthWarehouseStatus(month);
+
+      const filterMonthSel = document.getElementById('filter-month');
+      if (filterMonthSel && filterMonthSel.value !== month) filterMonthSel.value = month;
+      const kpiMonthSel = document.getElementById('kpi-month-select');
+      if (kpiMonthSel && kpiMonthSel.value !== month) kpiMonthSel.value = month;
+
+      activeOverlayMonths.add(month);
+      renderUnifiedDateControls();
+      renderPartnerSmartFilterOptions();
+      renderWarehouseCards();
+      refreshPolygonsWithTransition(month);
+      loadTotalMetrics();
+      if (isRingsVisible) {
+        loadRingsData();
+      }
+    }
+
+    function onKpiMonthChange(month) {
+      onMonthChange(month);
+    }
+
+    function filterWarehouseCards() {
+      renderWarehouseCards();
+    }
+
+    // ============================================================
+    // BANDERAS DE PAÍSES (API OFICIAL FLAGCDN)
+    // ============================================================
+    function getCountryCode(w) {
+      if (w && w.country_code) {
+        const cc = String(w.country_code).trim().toLowerCase();
+        if (cc.length === 2) return cc;
+      }
+      const countryName = String((w && w.country) || '').trim().toLowerCase();
+      const map = {
+        'argentina': 'ar', 'bolivia': 'bo', 'chile': 'cl', 'uruguay': 'uy',
+        'paraguay': 'py', 'perú': 'pe', 'peru': 'pe', 'ecuador': 'ec',
+        'república dominicana': 'do', 'republica dominicana': 'do',
+        'dominican republic': 'do', 'costa rica': 'cr', 'panamá': 'pa',
+        'panama': 'pa', 'guatemala': 'gt', 'el salvador': 'sv',
+        'honduras': 'hn', 'nicaragua': 'ni'
+      };
+      return map[countryName] || 'ar';
+    }
+
+    function getCountryFlagImg(w) {
+      const code = getCountryCode(w);
+      const countryTitle = (w && w.country) ? w.country : code.toUpperCase();
+      return '<img src="https:' + '\x2F\x2F' + 'flagcdn.com/24x18/' + code + '.png" srcset="https:' + '\x2F\x2F' + 'flagcdn.com/48x36/' + code + '.png 2x" width="22" height="16" alt="' + countryTitle + '" title="' + countryTitle + '" class="country-flag-icon" loading="lazy" style="border-radius:2.5px; box-shadow:0 1px 3px rgba(0,0,0,0.22); object-fit:cover; flex-shrink:0; display:inline-block; vertical-align:middle;">';
+    }
+
+    // ============================================================
+    // MAPEO DE VERTICALES / PARTNERS HABILITADOS (ICONOS VECTORIALES SVG)
+    // ============================================================
+    var PARTNER_TYPE_DEFINITIONS = [
+      {
+        key: 'market',
+        label: 'Market (Supermercado)',
+        color: '#ea044e',
+        bg: 'rgba(234, 4, 78, 0.12)',
+        match: ['market'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ea044e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>`
+      },
+      {
+        key: 'mascotas',
+        label: 'Mascotas & Pets',
+        color: '#d97706',
+        bg: 'rgba(217, 119, 6, 0.12)',
+        match: ['mascota', 'pet', 'patitas'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="#d97706"><circle cx="4.5" cy="9.5" r="2.2"/><circle cx="9" cy="4.5" r="2.2"/><circle cx="15" cy="4.5" r="2.2"/><circle cx="19.5" cy="9.5" r="2.2"/><path d="M12 11c-3.5 0-6 2.5-6 6 0 2 1.5 3 3.5 3 1.5 0 2-.5 2.5-.5s1 .5 2.5 .5c2 0 3.5-1 3.5-3 0-3.5-2.5-6-6-6z"/></svg>`
+      },
+      {
+        key: 'drinks',
+        label: 'Drinks & Bebidas',
+        color: '#7c3aed',
+        bg: 'rgba(124, 58, 237, 0.12)',
+        match: ['drink', 'bebida', 'botilleria', 'botillería', 'chela', 'beer', 'coctel', 'cóctel'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 22h8"></path><path d="M12 15v7"></path><path d="M6 3h12a4 4 0 0 1 4 4v1a7 7 0 0 1-7 7H9a7 7 0 0 1-7-7V7a4 4 0 0 1 4-4z"></path></svg>`
+      },
+      {
+        key: 'kiosco',
+        label: 'Kiosco & Snacks',
+        color: '#db2777',
+        bg: 'rgba(219, 39, 119, 0.12)',
+        match: ['kiosco', 'kioscos'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#db2777" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><path d="M8.5 8.5L3 3M15.5 15.5L21 21M15.5 8.5L21 3M8.5 15.5L3 21"></path></svg>`
+      },
+      {
+        key: 'beauty',
+        label: 'Beauty & Care',
+        color: '#0891b2',
+        bg: 'rgba(8, 145, 178, 0.12)',
+        match: ['beauty', 'care'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0891b2" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>`
+      },
+      {
+        key: 'green',
+        label: 'Green Market (Frescos)',
+        color: '#059669',
+        bg: 'rgba(5, 150, 105, 0.12)',
+        match: ['green', 'fruta', 'verdura'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path></svg>`
+      },
+      {
+        key: 'farmacia',
+        label: 'Farmacia / Pharma',
+        color: '#2563eb',
+        bg: 'rgba(37, 99, 235, 0.12)',
+        match: ['farmacia', 'pharma', 'vida'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"></path><path d="m8.5 8.5 7 7"></path></svg>`
+      },
+      {
+        key: 'carniceria',
+        label: 'Carnicería / Carnes',
+        color: '#dc2626',
+        bg: 'rgba(220, 38, 38, 0.12)',
+        match: ['carniceria', 'carnicería', 'corte criollo'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l6-6M9 12l9.5-9.5a2.12 2.12 0 0 1 3 3L12 15l-3-3z"></path><path d="M14 20l4 2 3-3-2-4"></path></svg>`
+      },
+      {
+        key: 'marcas',
+        label: 'Marcas Aliadas',
+        color: '#4f46e5',
+        bg: 'rgba(79, 70, 229, 0.12)',
+        match: ['molinos', 'arcor', 'coca-cola', 'nestle', 'nestlé', 'p&g', 'colgate', 'panini', 'pingüino', 'pinguino', 'quaker'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>`
+      },
+      {
+        key: 'eventos',
+        label: 'Eventos & Fiestas',
+        color: '#ea580c',
+        bg: 'rgba(234, 88, 12, 0.12)',
+        match: ['evento'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg>`
+      },
+      {
+        key: 'bebes',
+        label: 'Bebés',
+        color: '#0d9488',
+        bg: 'rgba(20, 184, 166, 0.12)',
+        match: ['bebé', 'bebes', 'bebe'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>`
+      },
+      {
+        key: 'vapes',
+        label: 'Vapes / Vapor',
+        color: '#475569',
+        bg: 'rgba(71, 85, 105, 0.12)',
+        match: ['vape', 'fog'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path></svg>`
+      },
+      {
+        key: 'express',
+        label: 'Express / 10 Min',
+        color: '#ca8a04',
+        bg: 'rgba(202, 138, 4, 0.12)',
+        match: ['express', '10min', 'flash'],
+        svg: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ca8a04" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`
+      }
+    ];
+
+    function getEnabledPartnerTypes(w) {
+      const text = ((w && (w.all_partners_display || w.warehouse_name)) || '').toLowerCase();
+      const enabled = [];
+      // MANDATO: Todos los almacenes del ecosistema son intrínsecamente PedidosYa Market
+      enabled.push(PARTNER_TYPE_DEFINITIONS[0]);
+
+      PARTNER_TYPE_DEFINITIONS.slice(1).forEach(def => {
+        const isMatched = def.match.some(m => text.includes(m));
+        if (isMatched) {
+          enabled.push(def);
+        }
+      });
+      return enabled;
+    }
+
+    function renderPartnerTypeCircles(w) {
+      const types = getEnabledPartnerTypes(w);
+      const isStoreActive = Boolean(w && w.is_active);
+      const monthSelect = document.getElementById('filter-month');
+      const monthLabel = (monthSelect && monthSelect.options && monthSelect.selectedIndex >= 0) 
+        ? monthSelect.options[monthSelect.selectedIndex].text 
+        : 'Mes seleccionado';
+
+      return `
+        <div style="display:flex; align-items:center; gap:4px; margin-top:2px; flex-wrap:wrap; position:relative;">
+          ${types.map(t => {
+            const isVerticalActive = isStoreActive;
+            const style = isVerticalActive
+              ? `background:${t.bg}; border:1.5px solid ${t.color}; cursor:pointer;`
+              : `background:rgba(148,163,184,0.08); border:1.5px dashed #94a3b8; opacity:0.38; filter:grayscale(0.85); cursor:pointer;`;
+            
+            const tooltipText = isVerticalActive
+              ? `${t.label} • Activo en ${monthLabel} (${w.orders ? w.orders.toLocaleString('es-AR') + ' órd.' : 'Operando'})`
+              : `${t.label} • Sin operaciones en ${monthLabel}`;
+
+            return `
+              <span class="partner-circle-badge ${isVerticalActive ? 'partner-active' : 'partner-inactive'}" 
+                    style="${style}"
+                    onclick="event.stopPropagation(); setPartnerFilter('${t.key}')">
+                ${t.svg}
+                <span class="partner-micro-tooltip">${tooltipText}</span>
+              </span>
+            `;
+          }).join('')}
+          <span style="font-size:9.5px; color:${isStoreActive ? 'var(--text-sheet-muted)' : '#64748b'}; font-weight:700; margin-left:3px; white-space:nowrap;">
+            ${isStoreActive ? `${types.length} vertical${types.length === 1 ? '' : 'es'}` : 'Sin operaciones'}
+          </span>
+        </div>
+      `;
+    }
+
+    // ============================================================
+</script>

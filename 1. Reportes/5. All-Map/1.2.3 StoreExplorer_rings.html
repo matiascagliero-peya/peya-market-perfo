@@ -1,0 +1,869 @@
+<script>
+    // PARTICIÓN Y CUADRANTES DE ANILLOS CONCÉNTRICOS
+    // ============================================================
+    var currentRingSectorPartition = '360'; // '360' | '4' | '8'
+
+    const SECTOR_DEFINITIONS_4 = [
+      { key: 'N', name: 'Norte', startDeg: 315, endDeg: 45, icon: '⬆️', colorShift: '#0284c7' },
+      { key: 'E', name: 'Este',  startDeg: 45,  endDeg: 135, icon: '➡️', colorShift: '#10b981' },
+      { key: 'S', name: 'Sur',   startDeg: 135, endDeg: 225, icon: '⬇️', colorShift: '#f59e0b' },
+      { key: 'O', name: 'Oeste', startDeg: 225, endDeg: 315, icon: '⬅️', colorShift: '#ea044e' }
+    ];
+
+    // Los 4 cuadrantes cardinales divididos exactamente en dos mitades (8 subdivisiones angulares de 45°)
+    const SECTOR_SUBDIVISIONS = [
+      // Cuadrante Norte cortado en dos (N1 oeste, N2 este)
+      { key: 'N1', subKey: 'N1', name: 'Norte (Oeste)', cardinalKey: 'N', cardinalName: 'Norte', startDeg: 315, endDeg: 360, icon: '⬆️', urbanWeight: 0.42 },
+      { key: 'N2', subKey: 'N2', name: 'Norte (Este)',  cardinalKey: 'N', cardinalName: 'Norte', startDeg: 0,   endDeg: 45,  icon: '⬆️', urbanWeight: 0.58 },
+
+      // Cuadrante Este cortado en dos (E1 norte, E2 sur)
+      { key: 'E1', subKey: 'E1', name: 'Este (Norte)',  cardinalKey: 'E', cardinalName: 'Este',  startDeg: 45,  endDeg: 90,  icon: '➡️', urbanWeight: 0.62 },
+      { key: 'E2', subKey: 'E2', name: 'Este (Sur)',    cardinalKey: 'E', cardinalName: 'Este',  startDeg: 90,  endDeg: 135, icon: '➡️', urbanWeight: 0.38 },
+
+      // Cuadrante Sur cortado en dos (S1 este, S2 oeste)
+      { key: 'S1', subKey: 'S1', name: 'Sur (Este)',    cardinalKey: 'S', cardinalName: 'Sur',   startDeg: 135, endDeg: 180, icon: '⬇️', urbanWeight: 0.44 },
+      { key: 'S2', subKey: 'S2', name: 'Sur (Oeste)',   cardinalKey: 'S', cardinalName: 'Sur',   startDeg: 180, endDeg: 225, icon: '⬇️', urbanWeight: 0.56 },
+
+      // Cuadrante Oeste cortado en dos (O1 sur, O2 norte)
+      { key: 'O1', subKey: 'O1', name: 'Oeste (Sur)',   cardinalKey: 'O', cardinalName: 'Oeste', startDeg: 225, endDeg: 270, icon: '⬅️', urbanWeight: 0.39 },
+      { key: 'O2', subKey: 'O2', name: 'Oeste (Norte)', cardinalKey: 'O', cardinalName: 'Oeste', startDeg: 270, endDeg: 315, icon: '⬅️', urbanWeight: 0.61 }
+    ];
+
+    function getGeodesicDestination(lng, lat, distKm, bearingDeg) {
+      const toRad = Math.PI / 180;
+      const toDeg = 180 / Math.PI;
+      const R = 6371;
+      const bRad = bearingDeg * toRad;
+      const latRad = lat * toRad;
+      const lngRad = lng * toRad;
+      const d = distKm / R;
+      const lat2 = Math.asin(Math.sin(latRad) * Math.cos(d) + Math.cos(latRad) * Math.sin(d) * Math.cos(bRad));
+      const lng2 = lngRad + Math.atan2(Math.sin(bRad) * Math.sin(d) * Math.cos(latRad), Math.cos(d) - Math.sin(latRad) * Math.sin(lat2));
+      return { lng: Number((lng2 * toDeg).toFixed(6)), lat: Number((lat2 * toDeg).toFixed(6)) };
+    }
+
+    function createAnnularWedgeGeojson(centerLng, centerLat, innerKm, outerKm, startDeg, endDeg) {
+      const steps = 8; // 8 pasos generan arcos suaves y reducen a la mitad los vértices a recortar
+      let start = startDeg;
+      let end = endDeg;
+      if (end <= start) end += 360;
+
+      const outerCoords = [];
+      for (let i = 0; i <= steps; i++) {
+        const angle = start + (i / steps) * (end - start);
+        const pt = getGeodesicDestination(centerLng, centerLat, outerKm, angle);
+        outerCoords.push([pt.lng, pt.lat]);
+      }
+
+      const innerCoords = [];
+      if (innerKm > 0) {
+        for (let i = steps; i >= 0; i--) {
+          const angle = start + (i / steps) * (end - start);
+          const pt = getGeodesicDestination(centerLng, centerLat, innerKm, angle);
+          innerCoords.push([pt.lng, pt.lat]);
+        }
+      } else {
+        innerCoords.push([centerLng, centerLat]);
+      }
+
+      const coords = outerCoords.concat(innerCoords);
+      coords.push(outerCoords[0]);
+      return {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'Polygon',
+          coordinates: [coords]
+        }
+      };
+    }
+
+    function getBearing(lat1, lon1, lat2, lon2) {
+      const toRad = Math.PI / 180;
+      const toDeg = 180 / Math.PI;
+      const y = Math.sin((lon2 - lon1) * toRad) * Math.cos(lat2 * toRad);
+      const x = Math.cos(lat1 * toRad) * Math.sin(lat2 * toRad) -
+                Math.sin(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.cos((lon2 - lon1) * toRad);
+      let b = Math.atan2(y, x) * toDeg;
+      return (b + 360) % 360;
+    }
+
+    function getDistanceKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const toRad = Math.PI / 180;
+      const dLat = (lat2 - lat1) * toRad;
+      const dLon = (lon2 - lon1) * toRad;
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    }
+
+    function isAngleInSector(angleDeg, startDeg, endDeg) {
+      let a = (angleDeg + 360) % 360;
+      let s = (startDeg + 360) % 360;
+      let e = (endDeg + 360) % 360;
+      if (s < e) {
+        return a >= s && a < e;
+      } else {
+        return a >= s || a < e;
+      }
+    }
+
+    // Oscurece sutilmente un color hexadecimal conservando exactamente el mismo tono de color
+    function darkenHexColor(hex, percent = 0.25) {
+      if (!hex || typeof hex !== 'string') return hex;
+      let cleanHex = hex.replace('#', '').trim();
+      if (cleanHex.length === 3) {
+        cleanHex = cleanHex.split('').map(c => c + c).join('');
+      }
+      const num = parseInt(cleanHex, 16);
+      if (isNaN(num)) return hex;
+      const factor = Math.max(0, Math.min(1, 1 - percent));
+      const r = Math.max(0, Math.min(255, Math.floor((num >> 16) * factor)));
+      const g = Math.max(0, Math.min(255, Math.floor(((num >> 8) & 0x00FF) * factor)));
+      const b = Math.max(0, Math.min(255, Math.floor((num & 0x0000FF) * factor)));
+      return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+    }
+
+    function calculateWarehouseQuadrantMetrics(w, currentMonth) {
+      const whId = String(w.warehouse_id).trim();
+      const pos = getWarehousePosition(w);
+      if (!pos) return [];
+
+      const RING_LABELS = ['< 1 KM', '1-2 KM', '2-3 KM', '3-4 KM', '4-5 KM', '5-6.5 KM', '6.5-8 KM'];
+      const is8 = (currentRingSectorPartition === '8');
+      const sectors = is8 ? SECTOR_DEFINITIONS_8 : SECTOR_DEFINITIONS_4;
+      const numSectors = sectors.length;
+
+      const resultRows = [];
+      const hasPoints = window.RAW_REAL_BQ_POINTS && Array.isArray(window.RAW_REAL_BQ_POINTS) && window.RAW_REAL_BQ_POINTS.length > 0;
+
+      RING_LABELS.forEach((ringLabel, rIdx) => {
+        const baseRing = getRingDataForStore(whId, ringLabel) || (generateFallbackRingsForStore(w).find(r => r.anillo === ringLabel));
+        const radiusM = RING_RADII_METERS[rIdx];
+        const innerM = rIdx === 0 ? 0 : RING_RADII_METERS[rIdx - 1];
+        const radiusKm = radiusM / 1000;
+        const innerKm = innerM / 1000;
+
+        sectors.forEach(sec => {
+          let secUsers = 0;
+          let secDmartUsers = 0;
+          let secOrders = 0;
+          let matchCount = 0;
+
+          if (hasPoints) {
+            window.RAW_REAL_BQ_POINTS.forEach(pt => {
+              const pLat = Number(pt.lat);
+              const pLng = Number(pt.lng);
+              if (isNaN(pLat) || isNaN(pLng)) return;
+
+              const dKm = getDistanceKm(pos.lat, pos.lng, pLat, pLng);
+              if (dKm >= innerKm && dKm < radiusKm) {
+                const bDeg = getBearing(pos.lat, pos.lng, pLat, pLng);
+                if (isAngleInSector(bDeg, sec.startDeg, sec.endDeg)) {
+                  secUsers += Number(pt.peya_users || 1);
+                  secDmartUsers += Number(pt.dmart_users || 0);
+                  secOrders += Number(pt.dmart_orders || 0);
+                  matchCount++;
+                }
+              }
+            });
+          }
+
+          if (!hasPoints || matchCount === 0) {
+            const directRow = (allRingsData || []).find(r =>
+              matchStore(r, w) &&
+              matchRing(r.anillo || r.ringBase, ringLabel) &&
+              matchCardinal(r.sectorKey || r.cuadrante_key || r.cuadrante, sec.cardinalKey || sec.key, sec.cardinalName || sec.name)
+            );
+
+            if (directRow) {
+              const rowUsers = Number(directRow.covered_maus || directRow.peya_users || 0);
+              const rowDmart = Number(directRow.dmart_maus || directRow.dmart_maus_covered || 0);
+              const rowOrders = Number(directRow.orders || directRow.dmart_orders || 0);
+              const isHalf = Boolean(sec.subKey || sec.key.length > 1);
+              const div = isHalf ? 2 : 1;
+              secUsers = Math.round(rowUsers / div);
+              secDmartUsers = Math.round(rowDmart / div);
+              secOrders = Math.round(rowOrders / div);
+            }
+          }
+
+          const penPct = secUsers > 0 ? Number(((secDmartUsers / secUsers) * 100).toFixed(1)) : (baseRing && baseRing.penetration_pct ? Number(baseRing.penetration_pct) : 0);
+          const aov = baseRing ? Number(baseRing.aov || 0) : Number(w.aov || 0);
+          const netSales = Math.round(secOrders * aov);
+          const avgDt = baseRing ? Number(baseRing.avg_dt_min || baseRing.avg_dt || 0) : Number(w.avg_delivery_time_min || 0);
+          const pctLate = baseRing ? Number(baseRing.pct_late || 0) : 0;
+          const freq = secDmartUsers > 0 ? Number((secOrders / secDmartUsers).toFixed(1)) : 0;
+
+          resultRows.push({
+            warehouse_id: whId,
+            warehouse_name: w.warehouse_name,
+            anillo: `${ringLabel} • ${sec.name} (${sec.key})`,
+            ringBase: ringLabel,
+            sectorKey: sec.key,
+            sectorName: sec.name,
+            covered_maus: secUsers,
+            dmart_maus_covered: secDmartUsers,
+            penetration_pct: penPct,
+            dmart_orders: secOrders,
+            net_sales: netSales,
+            aov: aov,
+            frequency: freq,
+            avg_dt_min: avgDt,
+            pct_late: pctLate,
+            isSectorDivision: true
+          });
+        });
+      });
+
+      return resultRows;
+    }
+
+    let currentQuadrantFilter = 'ALL';
+
+    window.filterRingsByQuadrant = function(secKey) {
+      currentQuadrantFilter = secKey;
+      document.querySelectorAll('.quadrant-pill').forEach(p => {
+        p.classList.toggle('active', p.getAttribute('data-sec') === secKey);
+      });
+      const lbl = document.getElementById('rings-quadrant-filter-active-lbl');
+      if (lbl) {
+        lbl.textContent = secKey === 'ALL' ? 'Todos los sectores' : `Sector ${secKey}`;
+      }
+
+      // Filtrar polígonos del mapa
+      ringCircles.forEach(poly => {
+        if (!poly) return;
+        const matchSec = (secKey === 'ALL' || poly._sectorKey === secKey || !poly._sectorKey);
+        poly.setVisible(matchSec);
+      });
+
+      // Filtrar tabla de métricas de anillos
+      applyRingsFilterAndSyncMap();
+    };
+
+    window.setRingSectorPartition = function(part) {
+      currentRingSectorPartition = part;
+      ['360', '4', '8'].forEach(p => {
+        const btn = document.getElementById(`btn-ring-part-${p}`);
+        if (btn) btn.classList.toggle('active', p === part);
+      });
+      const badge = document.getElementById('rings-partition-badge');
+      if (badge) {
+        badge.textContent = part === '360' ? '360° Completo' : (part === '4' ? '4 Cuadrantes' : '8 Sectores');
+      }
+
+      const qBar = document.getElementById('rings-quadrant-filter-bar');
+      const qPills = document.getElementById('rings-quadrant-filter-pills');
+
+      if (part !== '360') {
+        if (qBar) qBar.style.display = 'flex';
+        const sectors = part === '8' ? SECTOR_DEFINITIONS_8 : SECTOR_DEFINITIONS_4;
+        if (qPills) {
+          qPills.innerHTML = `
+            <button type="button" class="quadrant-pill active" data-sec="ALL" onclick="filterRingsByQuadrant('ALL')">Todos</button>
+            ${sectors.map(s => `<button type="button" class="quadrant-pill" data-sec="${s.key}" onclick="filterRingsByQuadrant('${s.key}')">${s.icon} ${s.name} (${s.key})</button>`).join('')}
+          `;
+        }
+
+        // Calcular y generar métricas de cuadrantes para todos los almacenes seleccionados
+        let partitionedRows = [];
+        const currentMonth = getCurrentActiveMonth();
+        selectedWarehouseIds.forEach(id => {
+          const w = allWarehouses.find(s => String(s.warehouse_id).trim() === String(id).trim());
+          if (w) {
+            const rows = calculateWarehouseQuadrantMetrics(w, currentMonth);
+            partitionedRows = partitionedRows.concat(rows);
+          }
+        });
+        if (partitionedRows.length > 0) {
+          allRingsData = partitionedRows;
+        }
+      } else {
+        if (qBar) qBar.style.display = 'none';
+        currentQuadrantFilter = 'ALL';
+        // Restaurar anillos base
+        if (typeof loadRingsData === 'function') {
+          loadRingsData();
+        }
+      }
+
+      // Redibujar anillos con la nueva partición
+      if (isRingsVisible) {
+        ringCircles.forEach(c => { if (c) c.setMap(null); });
+        ringCircles = [];
+        const currentMonth = getCurrentActiveMonth();
+        selectedWarehouseIds.forEach(id => {
+          const w = allWarehouses.find(s => String(s.warehouse_id).trim() === String(id).trim());
+          const pos = getWarehousePosition(w);
+          if (w && pos) {
+            drawWarehouseRings(w, pos, currentMonth);
+          }
+        });
+      }
+
+      applyRingsFilterAndSyncMap();
+
+      const label = part === '360' ? 'Anillos 360° completos' : (part === '4' ? '4 Cuadrantes (N, E, S, O)' : '8 Sectores');
+      showToast(`Partición de anillos: ${label}`, 'info');
+      window.logLiveDebug(`[Anillos] Partición cambiada a: ${label} con cálculo de métricas`);
+    };
+
+    // Dibuja los anillos concéntricos divididos por defecto en sus 4 cuadrantes (N, E, S, O) recortados contra la cobertura
+    var SECTOR_GEOMETRY_CACHE = new Map();
+
+    function drawWarehouseRings(w, pos, currentMonth) {
+      if (!isRingsVisible || !w || !pos) return;
+      const whId = String(w.warehouse_id).trim();
+      const cacheKey = `${whId}__${currentMonth}`;
+      let pData = CLIENT_MEMORY_CACHE.polygons.get(cacheKey);
+      if (!pData) {
+        pData = CLIENT_MEMORY_CACHE.polygons.get(`${whId}__2026-10-01`) ||
+                CLIENT_MEMORY_CACHE.polygons.get(`${whId}__2026-09-01`) ||
+                Array.from(CLIENT_MEMORY_CACHE.polygons.values()).find(p => String(p.warehouse_id).trim() === whId);
+      }
+
+      let coverageFeature = null;
+      if (pData && pData.geojson && typeof turf !== 'undefined') {
+        try {
+          if (pData.geojson.type === 'Polygon' || pData.geojson.type === 'MultiPolygon') {
+            coverageFeature = turf.cleanCoords(turf.feature(pData.geojson));
+          }
+        } catch (err) {
+          console.warn('Aviso parseando GeoJSON para recorte de anillos:', err);
+        }
+      }
+
+      // REGLA FUNDAMENTAL: Primero se carga y dibuja la cobertura. 
+      // Si la cobertura no está lista, esperar a que llegue la cobertura.
+      if (!coverageFeature) {
+        return;
+      }
+
+      // Cuando los anillos están activos, desactivar la interacción del polígono envolvente principal
+      // para que NO intercepte clics ni hover fuera de los anillos visibles ni tape los sectores
+      const mainEntry = activePolygonsMap.get(whId);
+      if (mainEntry && mainEntry.polygon) {
+        mainEntry.polygon.setOptions({
+          fillOpacity: 0.0,
+          strokeWeight: 0,
+          strokeOpacity: 0.0,
+          clickable: false,
+          zIndex: 1
+        });
+      }
+
+      const RING_LABELS = ['< 1 KM', '1-2 KM', '2-3 KM', '3-4 KM', '4-5 KM', '5-6.5 KM', '6.5-8 KM'];
+      const sectorsList = SECTOR_SUBDIVISIONS; // Los 4 cuadrantes cardinales cortados cada uno en dos mitades (8 subdivisiones)
+
+      RING_RADII_METERS.forEach((radiusMeters, rIdx) => {
+        const ringColor = RING_COLORS[rIdx % RING_COLORS.length];
+        const radiusKm = radiusMeters / 1000;
+        const innerKm = rIdx === 0 ? 0 : (RING_RADII_METERS[rIdx - 1] / 1000);
+        const ringZIndex = 30 + (RING_RADII_METERS.length - rIdx);
+        const ringLabel = RING_LABELS[rIdx] || `${radiusKm} KM`;
+
+        // 1. Determinar el rango de usuarios entre las subdivisiones de este anillo
+        const sectorUserCounts = {};
+        sectorsList.forEach(s => { sectorUserCounts[s.key] = 0; });
+        let minUsers = Infinity;
+        let maxUsers = -1;
+
+        if (window.RAW_REAL_BQ_POINTS && Array.isArray(window.RAW_REAL_BQ_POINTS) && window.RAW_REAL_BQ_POINTS.length > 0) {
+          window.RAW_REAL_BQ_POINTS.forEach(pt => {
+            const pLat = Number(pt.lat);
+            const pLng = Number(pt.lng);
+            if (isNaN(pLat) || isNaN(pLng)) return;
+            const d = getDistanceKm(pos.lat, pos.lng, pLat, pLng);
+            if (d >= innerKm && d < radiusKm) {
+              const b = getBearing(pos.lat, pos.lng, pLat, pLng);
+              const matchedSec = sectorsList.find(s => isAngleInSector(b, s.startDeg, s.endDeg));
+              if (matchedSec) {
+                sectorUserCounts[matchedSec.key] = (sectorUserCounts[matchedSec.key] || 0) + Number(pt.peya_users || 1);
+              }
+            }
+          });
+          sectorsList.forEach(s => {
+            const u = sectorUserCounts[s.key] || 0;
+            if (u > maxUsers) maxUsers = u;
+            if (u < minUsers) minUsers = u;
+          });
+        } else {
+          sectorsList.forEach(sector => {
+            const cardinalRow = (allRingsData || []).find(r =>
+              matchStore(r, w) &&
+              matchRing(r.ringBase || r.anillo, ringLabel) &&
+              matchCardinal(r.sectorKey || r.cuadrante_key || r.cuadrante, sector.cardinalKey, sector.cardinalName)
+            );
+            const cardTotal = cardinalRow ? Number(cardinalRow.covered_maus || 0) : 1000;
+            const weight = sector.urbanWeight || 0.50;
+            const users = Math.max(1, Math.round(cardTotal * weight));
+            sectorUserCounts[sector.key] = users;
+            if (users > maxUsers) maxUsers = users;
+            if (users < minUsers) minUsers = users;
+          });
+        }
+
+        // 2. Renderizar las 8 subdivisiones aplicando gradiente térmico de alto contraste con caché de geometrías
+        sectorsList.forEach(sector => {
+          try {
+            const geomCacheKey = `${whId}__${currentMonth}__${rIdx}__${sector.key}`;
+            let sectorCoords = SECTOR_GEOMETRY_CACHE.get(geomCacheKey);
+
+            if (!sectorCoords) {
+              const wedge = createAnnularWedgeGeojson(pos.lng, pos.lat, innerKm, radiusKm, sector.startDeg, sector.endDeg);
+              const insideSector = turf.intersect(wedge, coverageFeature);
+              if (insideSector && insideSector.geometry) {
+                const extracted = extractPolygonCoordinates(insideSector.geometry);
+                const isValid = extracted && (Array.isArray(extracted[0]) ? extracted[0].length >= 3 : extracted.length >= 3);
+                if (isValid) {
+                  sectorCoords = extracted;
+                  SECTOR_GEOMETRY_CACHE.set(geomCacheKey, sectorCoords);
+                }
+              }
+            }
+
+            if (sectorCoords) {
+              const u = sectorUserCounts[sector.key] || 0;
+              const userRatio = (maxUsers > minUsers) ? ((u - minUsers) / (maxUsers - minUsers)) : 0.5;
+              const isPeakSector = (u === maxUsers && maxUsers > 0);
+
+              // 1. Color UNIFICADO por anillo (elegante y homogéneo, sin parches de distintos tonos)
+              const sectorFillColor = ringColor;
+              const sectorFillOpacity = 0.16; // Relleno suave y translúcido unificado
+
+              // 2. Línea divisoria DEL COLOR DE CADA ANILLO (nítida y bien definida)
+              const sectorPoly = new google.maps.Polygon({
+                map: map,
+                paths: sectorCoords,
+                strokeColor: ringColor, // Del color exacto de cada anillo
+                strokeOpacity: 0.90,
+                strokeWeight: 1.3,      // Línea sutil de subdivisión de la mitad (1.3px)
+                fillColor: sectorFillColor,
+                fillOpacity: sectorFillOpacity,
+                zIndex: isPeakSector ? (ringZIndex + 2) : ringZIndex,
+                clickable: true
+              });
+
+              sectorPoly._ringLabel = ringLabel;
+              sectorPoly._sectorKey = sector.key;
+              sectorPoly._sectorName = sector.name;
+              sectorPoly._whId = whId;
+              sectorPoly._isPeakSector = isPeakSector;
+
+              // EVENTOS DE ALTO RENDIMIENTO (60 FPS): Cero llamadas a setOptions para evitar bloqueos del hilo principal
+              sectorPoly.addListener('mouseover', function(e) {
+                showHoverCardForRing(w, ringLabel, ringColor, e.latLng, sector, e.domEvent);
+              });
+              sectorPoly.addListener('mousemove', function(e) {
+                showHoverCardForRing(w, ringLabel, ringColor, e.latLng, sector, e.domEvent);
+              });
+              sectorPoly.addListener('mouseout', function() {
+                lastHoveredSectorKey = null;
+                if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
+              });
+              sectorPoly.addListener('click', (e) => {
+                showWarehouseDetailInfoWindow(w, e.latLng);
+                toggleBottomSheet(true);
+              });
+
+              ringCircles.push(sectorPoly);
+            }
+          } catch(eSec) {}
+        });
+      });
+
+      // 3. Ejes Cardinales Maestros: 4 líneas en 45°, 135°, 225°, 315° que separan los 4 cuadrantes principales (Norte, Este, Sur, Oeste)
+      // Son más gruesas (2.8px) que las líneas de subdivisión que parten cada cuadrante a la mitad (1.3px)
+      const maxRadiusKm = RING_RADII_METERS[RING_RADII_METERS.length - 1] / 1000;
+      const CARDINAL_AXIS_DEGREES = [45, 135, 225, 315];
+
+      CARDINAL_AXIS_DEGREES.forEach(deg => {
+        try {
+          const outerPt = getGeodesicDestination(pos.lng, pos.lat, maxRadiusKm, deg);
+          let endLat = outerPt.lat;
+          let endLng = outerPt.lng;
+
+          if (coverageFeature && typeof turf !== 'undefined' && typeof turf.lineString === 'function') {
+            const line = turf.lineString([[pos.lng, pos.lat], [outerPt.lng, outerPt.lat]]);
+            let hits = null;
+            try {
+              hits = turf.lineIntersect(line, coverageFeature);
+            } catch(eHit) {}
+
+            if (hits && hits.features && hits.features.length > 0) {
+              let closestDist = Infinity;
+              hits.features.forEach(f => {
+                const c = f.geometry.coordinates;
+                const d = getDistanceKm(pos.lat, pos.lng, c[1], c[0]);
+                if (d < closestDist && d > 0.05) {
+                  closestDist = d;
+                  endLat = c[1];
+                  endLng = c[0];
+                }
+              });
+            }
+          }
+
+          const axisLine = new google.maps.Polyline({
+            map: map,
+            path: [
+              { lat: pos.lat, lng: pos.lng },
+              { lat: endLat, lng: endLng }
+            ],
+            strokeColor: '#ffffff',
+            strokeOpacity: 0.95,
+            strokeWeight: 2.8, // Notablemente más gruesa que las subdivisiones de la mitad (1.3px)
+            zIndex: 96,
+            clickable: false
+          });
+          ringCircles.push(axisLine);
+        } catch(eAxis) {}
+      });
+
+      if (typeof applyRingsFilterAndSyncMap === 'function') {
+        applyRingsFilterAndSyncMap();
+      }
+    }
+
+    var warehouseMarkersMap = new Map(); // whId -> google.maps.Marker permanente
+
+    function drawWarehousesOnMap(skipCenter = false) {
+      if (!map) return;
+      const currentMonth = getCurrentActiveMonth();
+      const idsArray = Array.from(selectedWarehouseIds);
+
+      // Si no hay ninguna tienda seleccionada, limpiar polígonos pero MANTENER las casitas visibles
+      if (idsArray.length === 0) {
+        activePolygonsMap.forEach(e => { if (e && e.polygon) e.polygon.setMap(null); });
+        activePolygonsMap.clear();
+        multiDatePolygonsMap.forEach(e => { if (e && e.polygon) e.polygon.setMap(null); });
+        multiDatePolygonsMap.clear();
+        ringCircles.forEach(c => { if (c) c.setMap(null); });
+        ringCircles = [];
+        // Actualizar casitas a estado no-seleccionado sin destruirlas
+        warehouseMarkersMap.forEach((marker, whId) => {
+          const w = allWarehouses.find(s => String(s.warehouse_id).trim() === whId);
+          if (w) {
+            const isStoreActive = isWarehouseActiveInMonth(w);
+            marker.setIcon(getWarehouseMarkerIcon(w.warehouse_name, false, isStoreActive));
+            marker.setZIndex(isStoreActive ? 60 : 20);
+          }
+        });
+        return;
+      }
+
+      // 1. Limpiar rigurosamente polígonos de tiendas que ya no estén seleccionadas
+      multiDatePolygonsMap.forEach((entry, key) => {
+        const whId = String(key.split('__')[0] || '').trim();
+        const mDate = key.split('__')[1];
+        if (!selectedWarehouseIds.has(whId) || (activeOverlayMonths.size > 0 && !activeOverlayMonths.has(mDate))) {
+          if (entry && entry.polygon) {
+            entry.polygon.setMap(null);
+            google.maps.event.clearInstanceListeners(entry.polygon);
+          }
+          multiDatePolygonsMap.delete(key);
+        }
+      });
+
+      activePolygonsMap.forEach((entry, whId) => {
+        const normId = String(whId || '').trim();
+        if (!selectedWarehouseIds.has(normId)) {
+          if (entry && entry.polygon) {
+            entry.polygon.setMap(null);
+            google.maps.event.clearInstanceListeners(entry.polygon);
+          }
+          if (entry && entry.ghostPolygon) {
+            entry.ghostPolygon.setMap(null);
+            google.maps.event.clearInstanceListeners(entry.ghostPolygon);
+          }
+          activePolygonsMap.delete(whId);
+        }
+      });
+
+      // 2. Limpiar anillos anteriores
+      ringCircles.forEach(c => {
+        c.setMap(null);
+        google.maps.event.clearInstanceListeners(c);
+      });
+      ringCircles = [];
+
+      const bounds = new google.maps.LatLngBounds();
+      const countryEl = document.getElementById('filter-country');
+      const activeCountry = (countryEl && countryEl.value) ? countryEl.value.trim() : '';
+      const currentDisplayedIds = new Set();
+
+      // REGLA FUNDAMENTAL DE VISIBILIDAD ESPACIAL:
+      // La red física de almacenes (Darkstores) permanece SIEMPRE visible en el territorio.
+      // Las tiendas activas visten Rojo PeYa (#ea044e), las inactivas visten Gris (#94a3b8)
+      // y las seleccionadas se destacan con Halo Dorado (#f59e0b).
+      allWarehouses.forEach((w) => {
+        const cLower = (w.country || '').toLowerCase().trim();
+        if (cLower === 'desconocido' || cLower === 'costa rica' || cLower === 'cr') return;
+
+        // Si hay un país seleccionado explícitamente, filtrar solo tiendas de ese país
+        if (activeCountry && w.country !== activeCountry) return;
+
+        const whId = String(w.warehouse_id).trim();
+        currentDisplayedIds.add(whId);
+        const isSelected = selectedWarehouseIds.has(whId);
+        const pos = getWarehousePosition(w);
+        if (!pos) return;
+
+        const isStoreActive = isWarehouseActiveInMonth(w);
+        if (isSelected) bounds.extend(pos);
+
+        const iconDef = getWarehouseMarkerIcon(w.warehouse_name, isSelected, isStoreActive);
+        const zIdx = isSelected ? 999 : (isStoreActive ? 60 : 20);
+
+        let marker = warehouseMarkersMap.get(whId);
+        if (!marker) {
+          marker = new google.maps.Marker({
+            position: pos,
+            map: map,
+            title: w.warehouse_name,
+            icon: iconDef,
+            zIndex: zIdx
+          });
+
+          marker.addListener('click', () => {
+            const currentSelected = selectedWarehouseIds.has(whId);
+            if (currentSelected) {
+              showWarehouseDetailInfoWindow(w, marker.getPosition());
+            } else {
+              toggleWarehouseSelection(whId);
+            }
+          });
+          marker.addListener('mouseover', () => {
+            showHoverCardForWarehouse(w, pos);
+          });
+          marker.addListener('mouseout', () => {
+            if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
+            if (hoverInfoWindow) hoverInfoWindow.close();
+          });
+
+          warehouseMarkersMap.set(whId, marker);
+          warehouseMarkers.push(marker);
+        } else {
+          marker.setPosition(pos);
+          marker.setIcon(iconDef);
+          marker.setZIndex(zIdx);
+          if (marker.getMap() !== map) marker.setMap(map);
+        }
+      });
+
+      // Solo ocultar marcadores de tiendas que pertenezcan a otros países
+      warehouseMarkersMap.forEach((marker, whId) => {
+        if (!currentDisplayedIds.has(whId)) {
+          marker.setMap(null);
+        }
+      });
+
+      // Asegurar que los pines de WHS permanezcan SIEMPRE visibles en el mapa directamente (sin ser ocultados por clusters al alejar el zoom)
+      if (gMarkerClusterer) {
+        try { gMarkerClusterer.clearMarkers(); } catch(e) {}
+        gMarkerClusterer = null;
+      }
+
+      // 3. PRIMERO: Dibujar polígonos (cobertura) para cada fecha activa
+      if (activeOverlayMonths.size === 0 && currentMonth) {
+        activeOverlayMonths.add(currentMonth);
+      }
+      activeOverlayMonths.forEach(mDate => {
+        const colorDef = getMonthColorDef(mDate);
+        const isPrimary = (mDate === currentMonth);
+        const missingFromMap = idsArray.filter(id => !multiDatePolygonsMap.has(`${id}__${mDate}`));
+        const toFetchIds = [];
+
+        missingFromMap.forEach(id => {
+          const cacheKey = `${id}__${mDate}`;
+          let pData = CLIENT_MEMORY_CACHE.polygons.get(cacheKey);
+
+          // FALLBACK ROBUSTO 1: Buscar este warehouse_id en cualquier mes de la caché en memoria
+          if (!pData) {
+            for (let [k, v] of CLIENT_MEMORY_CACHE.polygons.entries()) {
+              if (k.startsWith(`${id}__`) && v) {
+                pData = v;
+                CLIENT_MEMORY_CACHE.polygons.set(cacheKey, pData);
+                break;
+              }
+            }
+          }
+
+          // FALLBACK ROBUSTO 2: Buscar en window.MOCK_ALL_POLYGONS o initialData.preloadedPolygons
+          if (!pData) {
+            const pool = (window.MOCK_ALL_POLYGONS || (initialData && initialData.preloadedPolygons) || []);
+            pData = pool.find(p => String(p.warehouse_id).trim() === id);
+            if (pData) {
+              CLIENT_MEMORY_CACHE.polygons.set(cacheKey, pData);
+            }
+          }
+
+          if (pData) {
+            // 1. PRIMERO: Dibujar cobertura
+            drawMultiDatePolygonOnMap(pData, mDate, colorDef, isPrimary);
+
+            // 2. DESPUÉS: Si es el mes principal y los anillos están activos, dibujar anillos ya recortados
+            if (isPrimary && isRingsVisible) {
+              const wObj = allWarehouses.find(w => String(w.warehouse_id).trim() === id);
+              if (wObj) {
+                const pos = getWarehousePosition(wObj);
+                if (pos) drawWarehouseRings(wObj, pos, mDate);
+              }
+            }
+          } else {
+            toFetchIds.push(id);
+          }
+        });
+
+        if (toFetchIds.length > 0 && typeof google !== 'undefined' && google.script && google.script.run) {
+          showShapeLoading(true);
+          google.script.run
+            .withSuccessHandler(polygonsData => {
+              try {
+                if (polygonsData) {
+                  polygonsData.forEach(pData => {
+                    const pId = String(pData.warehouse_id).trim();
+                    CLIENT_MEMORY_CACHE.polygons.set(`${pId}__${mDate}`, pData);
+                    if (selectedWarehouseIds.has(pId) && activeOverlayMonths.has(mDate)) {
+                      // 1. PRIMERO: Dibujar cobertura en el mapa
+                      drawMultiDatePolygonOnMap(pData, mDate, colorDef, isPrimary);
+
+                      // 2. DESPUÉS: Dibujar anillos recortados contra la cobertura recién pintada
+                      if (isPrimary && isRingsVisible) {
+                        const wObj = allWarehouses.find(w => String(w.warehouse_id).trim() === pId);
+                        if (wObj) {
+                          const pos = getWarehousePosition(wObj);
+                          if (pos) {
+                            drawWarehouseRings(wObj, pos, mDate);
+                          }
+                        }
+                      }
+                    }
+                  });
+                }
+              } finally {
+                showShapeLoading(false);
+              }
+            })
+            .withFailureHandler(err => {
+              showShapeLoading(false);
+              console.error('Error cargando polígonos multi-fecha:', err);
+            })
+            .getWarehousesPolygons(toFetchIds, mDate);
+        }
+      });
+
+      // 4. Si los anillos están activos, dibujarlos para cada almacén cuya cobertura principal ya esté renderizada
+      if (isRingsVisible) {
+        idsArray.forEach(id => {
+          const cacheKey = `${id}__${currentMonth}`;
+          if (CLIENT_MEMORY_CACHE.polygons.has(cacheKey) && multiDatePolygonsMap.has(cacheKey)) {
+            const wObj = allWarehouses.find(w => String(w.warehouse_id).trim() === id);
+            if (wObj) {
+              const pos = getWarehousePosition(wObj);
+              if (pos) drawWarehouseRings(wObj, pos, currentMonth);
+            }
+          }
+        });
+      }
+
+      // 5. Si los recuadros / cuadrantes están activos, dibujarlos
+      if (isGridVisible) {
+        drawGridOnMap();
+      }
+
+      // 6. Asegurar que las líneas perimetrales (banda negra con flechas del color del shape o paleta múltiple) estén activas
+      activePolygonsMap.forEach((entry, normId) => {
+        if (entry && (entry.polygon || entry.coords)) {
+          let sCol = (entry.polygon && entry.polygon.get && entry.polygon.get('strokeColor')) || '#ea044e';
+          const activeIds = Array.from(selectedWarehouseIds);
+          const whIndex = activeIds.indexOf(normId);
+          if (whIndex >= 0 && activeIds.length > 1) {
+            const pal = MULTI_WAREHOUSE_PALETTE[whIndex % MULTI_WAREHOUSE_PALETTE.length];
+            sCol = pal.arrow || pal.stroke;
+          }
+          createBoundaryCableForWarehouse(normId, entry.coords, sCol, entry.polygon);
+        }
+      });
+      startBoundaryCableAnimation();
+
+      const selectedStores = allWarehouses.filter(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
+
+      // NO mover la vista del mapa cuando skipCenter sea true o cuando el usuario esté usando autofiltrado por viewport
+      if (!skipCenter && !isViewportFilterActive && !bounds.isEmpty()) {
+        if (selectedStores.length === 1) {
+          const singlePos = getWarehousePosition(selectedStores[0]);
+          if (singlePos) {
+            map.setCenter(singlePos);
+            map.setZoom(14); // Nivel 5 por defecto (14x)
+          } else {
+            map.fitBounds(bounds, 65);
+          }
+        } else {
+          // Ajustar encuadre para ver TODAS las tiendas en la misma pantalla con margen
+          map.fitBounds(bounds, 65);
+        }
+      }
+    }
+
+    function toggleRingsVisibility(visible) {
+      if (visible !== undefined) {
+        isRingsVisible = visible;
+      } else {
+        const toggle = document.getElementById('rings-toggle');
+        isRingsVisible = !toggle.checked;
+        toggle.checked = isRingsVisible;
+      }
+
+      const toggle = document.getElementById('rings-toggle');
+      if (toggle) toggle.checked = isRingsVisible;
+
+      // MUTUA EXCLUSIVIDAD: Si se activan anillos, apagar cuadrantes de inmediato
+      if (isRingsVisible && isGridVisible) {
+        isGridVisible = false;
+        const gToggle = document.getElementById('grid-toggle');
+        if (gToggle) gToggle.checked = false;
+        const row = document.getElementById('grid-divisions-row');
+        if (row) row.style.display = 'none';
+        clearGridPolygons();
+      }
+
+      // Mostrar u ocultar la fila del selector de partición de anillos
+      const partRow = document.getElementById('rings-partition-row');
+      if (partRow) {
+        partRow.style.display = isRingsVisible ? 'block' : 'none';
+      }
+
+      // Si se desactivan anillos, restaurar opacidad y clickabilidad del polígono principal
+      if (!isRingsVisible) {
+        activePolygonsMap.forEach(e => {
+          if (e && e.polygon) {
+            e.polygon.setOptions({
+              fillOpacity: 0.16,
+              strokeWeight: 3.8,
+              strokeOpacity: 1.0,
+              clickable: true,
+              zIndex: 25
+            });
+          }
+        });
+      } else {
+        // Cargar datos de anillos desde BigQuery en segundo plano si aún no están cargados
+        if (!allRingsData || allRingsData.length === 0) {
+          if (typeof loadRingsData === 'function') {
+            loadRingsData();
+          }
+        }
+      }
+
+      // REGLA: Activar o desactivar anillos SIN centrar el mapa (skipCenter = true)
+      drawWarehousesOnMap(true);
+      showToast(isRingsVisible ? 'Anillos de cobertura activados (R)' : 'Anillos desactivados (R)', 'info');
+    }
+
+    // ============================================================
+</script>

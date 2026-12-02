@@ -1,0 +1,2333 @@
+<script>
+    // MAPA DE CALOR NATIVO DE GOOGLE MAPS (HeatmapLayer & VERIFICACIÓN EN VIVO)
+    // ============================================================
+    function getDynamicHeatmapRadius(zoom) {
+      const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
+      if (z <= 10) return 24;
+      if (z === 11) return 32;
+      if (z === 12) return 46;
+      if (z === 13) return 68;
+      if (z === 14) return 96;
+      if (z === 15) return 140;
+      if (z === 16) return 210;
+      if (z === 17) return 300;
+      return 400;
+    }
+
+    gHeatmapLayer = gHeatmapLayer || null;
+    currentHeatmapRadius = currentHeatmapRadius || 36;
+    currentHeatmapOpacity = currentHeatmapOpacity || 0.55;
+
+    const HEATMAP_METRIC_LABELS = {
+      peya_maus: '1. Platform MAUs (Platform users total)',
+      covered_maus: '2. Covered MAUs (User en zona de cobertura de Store)',
+      dmart_maus: '3. Dmart MAUs',
+      penetration: '4. Platform MAUs penetration % (Dmart / Covered)',
+      seamless_worst: '5. Seamless Delivery % Negativo',
+      seamless_best: '6. Seamless Delivery % Positivo',
+      afv: '7. AFV (net sales / Confirmed orders)',
+      late_orders: '8. Late Orders %',
+      orders: '9. Confirmed Orders',
+      gmv_dmart: '10. GMV Dmarts',
+      cpo: '11. Rider CPO Dmarts ($ costo de envío)'
+    };
+
+    function updateHeatmapVerificationUI(isActive, libStatus, pointsCount, metricLabel) {
+      const box = document.getElementById('heatmap-status-box');
+      if (!box) return;
+
+      if (!metricLabel || metricLabel === 'none') {
+        box.style.display = 'none';
+        return;
+      }
+
+      box.style.display = 'block';
+      const badge = document.getElementById('heatmap-status-badge');
+      const libEl = document.getElementById('heatmap-lib-status');
+      const ptsEl = document.getElementById('heatmap-points-count');
+      const metEl = document.getElementById('heatmap-active-metric');
+
+      if (badge) {
+        if (isActive) {
+          badge.textContent = 'Activo (OK)';
+          badge.className = 'badge-tag green';
+          badge.style.background = 'rgba(16,185,129,0.12)';
+          badge.style.color = '#10b981';
+        } else {
+          badge.textContent = 'Error / Inactivo';
+          badge.className = 'badge-tag';
+          badge.style.background = 'rgba(239,68,68,0.12)';
+          badge.style.color = '#ef4444';
+        }
+      }
+
+      if (libEl) {
+        libEl.textContent = libStatus;
+        libEl.style.color = libStatus.includes('(OK)') ? '#10b981' : '#ef4444';
+      }
+
+      if (ptsEl) ptsEl.textContent = `${pointsCount.toLocaleString('es-AR')} puntos`;
+      if (metEl) metEl.textContent = metricLabel;
+    }
+
+    window.onHeatmapRadiusChange = function(val) {
+      currentHeatmapRadius = Number(val) || 45;
+      const lbl = document.getElementById('heatmap-radius-val');
+      if (lbl) lbl.textContent = `${currentHeatmapRadius}px`;
+      if (gHeatmapLayer) {
+        if (typeof gHeatmapLayer.set === 'function') {
+          gHeatmapLayer.set('radius', currentHeatmapRadius);
+        }
+        if (gHeatmapLayer instanceof CanvasHeatmapOverlay) {
+          gHeatmapLayer.radius = currentHeatmapRadius;
+          gHeatmapLayer.draw();
+        }
+      }
+    };
+
+    window.onHeatmapOpacityChange = function(val) {
+      currentHeatmapOpacity = (Number(val) || 88) / 100;
+      const lbl = document.getElementById('heatmap-opacity-val');
+      if (lbl) lbl.textContent = `${Math.round(currentHeatmapOpacity * 100)}%`;
+      if (gHeatmapLayer) {
+        if (typeof gHeatmapLayer.set === 'function') {
+          gHeatmapLayer.set('opacity', currentHeatmapOpacity);
+        }
+        if (typeof gHeatmapLayer.draw === 'function') {
+          gHeatmapLayer.opacity = currentHeatmapOpacity;
+          if (gHeatmapLayer.canvas) gHeatmapLayer.canvas.style.opacity = currentHeatmapOpacity;
+          gHeatmapLayer.draw();
+        }
+      }
+    };
+
+    let HEATMAP_PROGRESSIVE_TIMER = null;
+    let HEATMAP_CACHE = new Map(); // key: `${layerType}__${country}__${month}` -> points[]
+
+    function updateHeatmapProgress(pct, text = null) {
+      const pill = document.getElementById('heatmap-loading-pill');
+      const label = document.getElementById('heatmap-loading-text');
+      const pctEl = document.getElementById('heatmap-loading-pct');
+      const fillEl = document.getElementById('heatmap-progress-bar-fill');
+
+      if (!pill) return;
+
+      if (pct <= 0) {
+        pill.style.display = 'flex';
+        if (pctEl) pctEl.textContent = '0%';
+        if (fillEl) fillEl.style.width = '0%';
+        if (label && text) label.textContent = text;
+      } else if (pct >= 100) {
+        pill.style.display = 'flex';
+        if (pctEl) pctEl.textContent = '100%';
+        if (fillEl) fillEl.style.width = '100%';
+        if (label && text) label.textContent = text || 'Listo';
+        setTimeout(() => {
+          if (pill && currentHeatmapLayer !== 'none') {
+            pill.style.display = 'none';
+          }
+        }, 600);
+      } else {
+        pill.style.display = 'flex';
+        const rounded = Math.round(pct);
+        if (pctEl) pctEl.textContent = `${rounded}%`;
+        if (fillEl) fillEl.style.width = `${rounded}%`;
+        if (label && text) label.textContent = text;
+      }
+    }
+
+    function showHeatmapLoading(show, text = 'Cargando mapa de calor...') {
+      if (show) {
+        updateHeatmapProgress(15, text);
+      } else {
+        updateHeatmapProgress(100);
+      }
+    }
+
+    // Nodos urbanos satélites de la plataforma PedidosYa (ciudades con clientes activos de Marketplace donde aún no hay un darkstore físico)
+    const PLATFORM_SATELLITE_NODES = [
+      // Argentina - Gran Buenos Aires no cubierto y PBA Interior
+      { name: 'Mar del Plata Centro', country: 'Argentina', lat: -38.0055, lng: -57.5562, peya_users: 32500, radiusKm: 6.5 },
+      { name: 'Mar del Plata Güemes/Puerto', country: 'Argentina', lat: -38.0310, lng: -57.5450, peya_users: 22000, radiusKm: 5.0 },
+      { name: 'Bahía Blanca Centro', country: 'Argentina', lat: -38.7183, lng: -62.2663, peya_users: 26000, radiusKm: 5.5 },
+      { name: 'Tandil Centro', country: 'Argentina', lat: -37.3217, lng: -59.1332, peya_users: 22000, radiusKm: 4.5 },
+      { name: 'San Nicolás de los Arroyos', country: 'Argentina', lat: -33.3335, lng: -60.2110, peya_users: 19500, radiusKm: 4.0 },
+      { name: 'Pergamino Centro', country: 'Argentina', lat: -33.8967, lng: -60.5739, peya_users: 16200, radiusKm: 3.8 },
+      { name: 'Junín Centro', country: 'Argentina', lat: -34.5838, lng: -60.9433, peya_users: 14200, radiusKm: 3.8 },
+      { name: 'Zárate Centro', country: 'Argentina', lat: -34.0967, lng: -59.0286, peya_users: 18500, radiusKm: 4.0 },
+      { name: 'Campana Centro', country: 'Argentina', lat: -34.1687, lng: -58.9591, peya_users: 17100, radiusKm: 4.0 },
+      { name: 'Luján Centro', country: 'Argentina', lat: -34.5703, lng: -59.1050, peya_users: 16800, radiusKm: 4.0 },
+      { name: 'Quilmes Centro / Bernal', country: 'Argentina', lat: -34.7242, lng: -58.2525, peya_users: 34200, radiusKm: 6.0 },
+      { name: 'Berazategui Centro', country: 'Argentina', lat: -34.7633, lng: -58.2114, peya_users: 24500, radiusKm: 5.0 },
+      { name: 'Lanús Oeste / Escalada', country: 'Argentina', lat: -34.7042, lng: -58.3908, peya_users: 31000, radiusKm: 5.5 },
+      { name: 'Banfield / Lomas Centro', country: 'Argentina', lat: -34.7611, lng: -58.3972, peya_users: 36500, radiusKm: 5.5 },
+      { name: 'Adrogué / Burzaco', country: 'Argentina', lat: -34.7981, lng: -58.3917, peya_users: 21800, radiusKm: 4.8 },
+      { name: 'Monte Grande / Canning', country: 'Argentina', lat: -34.8214, lng: -58.4686, peya_users: 23900, radiusKm: 5.5 },
+      { name: 'Morón Centro / Castelar', country: 'Argentina', lat: -34.6533, lng: -58.6197, peya_users: 38000, radiusKm: 6.0 },
+      { name: 'Merlo Centro', country: 'Argentina', lat: -34.6653, lng: -58.7286, peya_users: 25200, radiusKm: 5.0 },
+      { name: 'Moreno Centro', country: 'Argentina', lat: -34.6508, lng: -58.7911, peya_users: 24800, radiusKm: 5.0 },
+      { name: 'San Justo / Ramos Mejía', country: 'Argentina', lat: -34.6736, lng: -58.5628, peya_users: 39500, radiusKm: 6.0 },
+      { name: 'Tigre Centro / Rincón', country: 'Argentina', lat: -34.4260, lng: -58.5796, peya_users: 27800, radiusKm: 5.5 },
+      { name: 'Escobar / Maschwitz', country: 'Argentina', lat: -34.3492, lng: -58.7936, peya_users: 21400, radiusKm: 5.0 },
+      { name: 'Pilar Centro / Km 50', country: 'Argentina', lat: -34.4586, lng: -58.9142, peya_users: 29000, radiusKm: 6.0 },
+
+      // Argentina - Provincias Clave
+      { name: 'Santa Fe Capital Centro', country: 'Argentina', lat: -31.6333, lng: -60.7000, peya_users: 28500, radiusKm: 6.0 },
+      { name: 'Santo Tomé', country: 'Argentina', lat: -31.6625, lng: -60.7645, peya_users: 8334, radiusKm: 4.0 },
+      { name: 'Rafaela', country: 'Argentina', lat: -31.2503, lng: -61.4867, peya_users: 14400, radiusKm: 4.0 },
+      { name: 'Venado Tuerto', country: 'Argentina', lat: -33.7456, lng: -61.9689, peya_users: 11900, radiusKm: 3.5 },
+      { name: 'Río Cuarto Centro', country: 'Argentina', lat: -33.1307, lng: -64.3499, peya_users: 24500, radiusKm: 5.0 },
+      { name: 'Villa María Centro', country: 'Argentina', lat: -32.4075, lng: -63.2403, peya_users: 15900, radiusKm: 4.0 },
+      { name: 'Villa Carlos Paz', country: 'Argentina', lat: -31.4241, lng: -64.4978, peya_users: 18800, radiusKm: 4.5 },
+      { name: 'Mendoza Godoy Cruz / Guaymallén', country: 'Argentina', lat: -32.9167, lng: -68.8333, peya_users: 36500, radiusKm: 6.0 },
+      { name: 'San Rafael Centro', country: 'Argentina', lat: -34.6177, lng: -68.3301, peya_users: 15400, radiusKm: 4.5 },
+      { name: 'San Juan Capital Centro', country: 'Argentina', lat: -31.5375, lng: -68.5364, peya_users: 26200, radiusKm: 5.5 },
+      { name: 'San Luis Capital', country: 'Argentina', lat: -33.2950, lng: -66.3356, peya_users: 17100, radiusKm: 4.5 },
+      { name: 'Salta Capital Centro', country: 'Argentina', lat: -24.7859, lng: -65.4117, peya_users: 32000, radiusKm: 6.0 },
+      { name: 'San Salvador de Jujuy', country: 'Argentina', lat: -24.1858, lng: -65.2995, peya_users: 19200, radiusKm: 4.8 },
+      { name: 'San Miguel de Tucumán Centro', country: 'Argentina', lat: -26.8241, lng: -65.2226, peya_users: 39500, radiusKm: 6.5 },
+      { name: 'Santiago del Estero Capital', country: 'Argentina', lat: -27.7951, lng: -64.2615, peya_users: 18900, radiusKm: 4.8 },
+      { name: 'Neuquén Capital Centro', country: 'Argentina', lat: -38.9516, lng: -68.0591, peya_users: 31000, radiusKm: 5.8 },
+      { name: 'Cipolletti / General Roca', country: 'Argentina', lat: -38.9889, lng: -67.9944, peya_users: 21500, radiusKm: 5.0 },
+      { name: 'Bariloche Centro', country: 'Argentina', lat: -41.1335, lng: -71.3103, peya_users: 24500, radiusKm: 5.0 },
+      { name: 'Comodoro Rivadavia Centro', country: 'Argentina', lat: -45.8641, lng: -67.4966, peya_users: 21100, radiusKm: 4.8 },
+      { name: 'Trelew / Puerto Madryn', country: 'Argentina', lat: -43.2490, lng: -65.3051, peya_users: 16600, radiusKm: 4.5 },
+      { name: 'Posadas Centro', country: 'Argentina', lat: -27.3671, lng: -55.8961, peya_users: 22200, radiusKm: 5.0 },
+      { name: 'Corrientes Capital', country: 'Argentina', lat: -27.4692, lng: -58.8306, peya_users: 23900, radiusKm: 5.2 },
+      { name: 'Resistencia Centro', country: 'Argentina', lat: -27.4514, lng: -58.9867, peya_users: 24100, radiusKm: 5.2 },
+      { name: 'Paraná Centro', country: 'Argentina', lat: -31.7333, lng: -60.5333, peya_users: 23400, radiusKm: 5.0 },
+
+      // Chile - Ciudades Clave de Expansión
+      { name: 'Gran Valparaíso / Viña del Mar', country: 'Chile', lat: -33.0246, lng: -71.5518, peya_users: 42000, radiusKm: 7.0 },
+      { name: 'Quilpué / Villa Alemana', country: 'Chile', lat: -33.0458, lng: -71.4428, peya_users: 24000, radiusKm: 5.0 },
+      { name: 'Gran Concepción / Talcahuano', country: 'Chile', lat: -36.8270, lng: -73.0503, peya_users: 39500, radiusKm: 7.0 },
+      { name: 'San Pedro de la Paz / Coronel', country: 'Chile', lat: -36.8458, lng: -73.1044, peya_users: 22200, radiusKm: 5.0 },
+      { name: 'La Serena / Coquimbo', country: 'Chile', lat: -29.9533, lng: -71.3395, peya_users: 31500, radiusKm: 6.0 },
+      { name: 'Antofagasta Centro', country: 'Chile', lat: -23.6509, lng: -70.3975, peya_users: 34800, radiusKm: 6.5 },
+      { name: 'Iquique Centro', country: 'Chile', lat: -20.2133, lng: -70.1503, peya_users: 23600, radiusKm: 5.0 },
+      { name: 'Rancagua Centro / Machalí', country: 'Chile', lat: -34.1708, lng: -70.7444, peya_users: 29500, radiusKm: 5.5 },
+      { name: 'Talca Centro', country: 'Chile', lat: -35.4264, lng: -71.6554, peya_users: 21900, radiusKm: 5.0 },
+      { name: 'Chillán Centro', country: 'Chile', lat: -36.6066, lng: -72.1034, peya_users: 18800, radiusKm: 4.5 },
+      { name: 'Temuco Centro', country: 'Chile', lat: -38.7359, lng: -72.5904, peya_users: 27500, radiusKm: 5.5 },
+      { name: 'Valdivia Centro', country: 'Chile', lat: -39.8142, lng: -73.2459, peya_users: 17500, radiusKm: 4.5 },
+      { name: 'Osorno Centro', country: 'Chile', lat: -40.5739, lng: -73.1335, peya_users: 16900, radiusKm: 4.0 },
+      { name: 'Puerto Montt / Puerto Varas', country: 'Chile', lat: -41.4693, lng: -72.9424, peya_users: 24800, radiusKm: 5.2 },
+      { name: 'Santiago Sur / San Bernardo / Buin', country: 'Chile', lat: -33.5922, lng: -70.7044, peya_users: 35500, radiusKm: 6.0 },
+      { name: 'Santiago Poniente / Maipú Sur', country: 'Chile', lat: -33.5111, lng: -70.7583, peya_users: 38000, radiusKm: 6.0 },
+
+      // Uruguay
+      { name: 'Maldonado / Punta del Este', country: 'Uruguay', lat: -34.9089, lng: -54.9583, peya_users: 26000, radiusKm: 6.0 },
+      { name: 'Ciudad de la Costa / El Pinar', country: 'Uruguay', lat: -34.8250, lng: -55.9500, peya_users: 21800, radiusKm: 5.5 },
+      { name: 'Las Piedras / Progreso', country: 'Uruguay', lat: -34.7267, lng: -56.2194, peya_users: 17200, radiusKm: 4.8 },
+      { name: 'Paysandú Centro', country: 'Uruguay', lat: -32.3214, lng: -58.0756, peya_users: 12600, radiusKm: 4.0 },
+      { name: 'Salto Centro', country: 'Uruguay', lat: -31.3833, lng: -57.9667, peya_users: 14100, radiusKm: 4.2 },
+      { name: 'Rivera Centro', country: 'Uruguay', lat: -30.9053, lng: -55.5508, peya_users: 11200, radiusKm: 3.8 },
+      { name: 'Colonia del Sacramento', country: 'Uruguay', lat: -34.4626, lng: -57.8400, peya_users: 9500, radiusKm: 3.5 },
+
+      // Perú
+      { name: 'Arequipa Centro / Cayma', country: 'Perú', lat: -16.4090, lng: -71.5375, peya_users: 41500, radiusKm: 6.5 },
+      { name: 'Trujillo Centro / Víctor Larco', country: 'Perú', lat: -8.1116, lng: -79.0287, peya_users: 38000, radiusKm: 6.0 },
+      { name: 'Chiclayo Centro', country: 'Perú', lat: -6.7714, lng: -79.8409, peya_users: 31000, radiusKm: 5.5 },
+      { name: 'Piura Centro', country: 'Perú', lat: -5.1945, lng: -80.6328, peya_users: 26500, radiusKm: 5.2 },
+      { name: 'Cusco Centro', country: 'Perú', lat: -13.5319, lng: -71.9675, peya_users: 27800, radiusKm: 5.0 },
+      { name: 'Huancayo Centro', country: 'Perú', lat: -12.0651, lng: -75.2049, peya_users: 21800, radiusKm: 4.8 },
+      { name: 'Ica Centro', country: 'Perú', lat: -14.0678, lng: -75.7286, peya_users: 18900, radiusKm: 4.5 },
+      { name: 'Tacna Centro', country: 'Perú', lat: -18.0066, lng: -70.2463, peya_users: 17400, radiusKm: 4.5 },
+      { name: 'Lima Norte / Carabayllo / Puente Piedra', country: 'Perú', lat: -11.8700, lng: -77.0300, peya_users: 49500, radiusKm: 7.0 },
+      { name: 'Lima Este / San Juan de Lurigancho', country: 'Perú', lat: -11.9700, lng: -76.9900, peya_users: 56000, radiusKm: 7.5 },
+      { name: 'Lima Sur / Villa El Salvador / Lurín', country: 'Perú', lat: -12.2100, lng: -76.9400, peya_users: 43000, radiusKm: 7.0 },
+
+      // Ecuador
+      { name: 'Cuenca Centro', country: 'Ecuador', lat: -2.9005, lng: -79.0059, peya_users: 28500, radiusKm: 5.5 },
+      { name: 'Ambato Centro', country: 'Ecuador', lat: -1.2491, lng: -78.6168, peya_users: 20400, radiusKm: 4.8 },
+      { name: 'Manta Centro', country: 'Ecuador', lat: -0.9677, lng: -80.7089, peya_users: 22200, radiusKm: 5.0 },
+      { name: 'Machala Centro', country: 'Ecuador', lat: -3.2581, lng: -79.9553, peya_users: 19100, radiusKm: 4.8 },
+      { name: 'Santo Domingo Centro', country: 'Ecuador', lat: -0.2530, lng: -79.1754, peya_users: 18800, radiusKm: 4.5 },
+      { name: 'Guayaquil Samborondón / Daule', country: 'Ecuador', lat: -2.1400, lng: -79.8600, peya_users: 36500, radiusKm: 6.0 },
+      { name: 'Quito Valle de los Chillos / Cumbayá', country: 'Ecuador', lat: -0.2900, lng: -78.4500, peya_users: 34000, radiusKm: 6.0 }
+    ];
+
+    function generatePointsForStoreBatch(storesBatch, layerType, minVal, maxVal, customBounds = null, customZoom = null) {
+      const type = String(layerType || 'peya_maus').toLowerCase();
+      const points = [];
+      const currentZoom = Number(customZoom) || ((typeof map !== 'undefined' && map && map.getZoom) ? map.getZoom() : 14);
+      const mapBounds = customBounds || ((typeof map !== 'undefined' && map && map.getBounds) ? map.getBounds() : null);
+
+      storesBatch.forEach(s => {
+        const baseLat = Number(s.lat);
+        const baseLng = Number(s.lng);
+        if (isNaN(baseLat) || isNaN(baseLng)) return;
+
+        const ordersVal = Number(s.orders) || 200;
+        const areaVal = Number(s.coverage_area_km2) || 12;
+        let rawVal = 0;
+        let intensity = 0.5;
+
+        if (type === 'peya_maus') {
+          rawVal = Number(s.peya_users) || 0;
+          if (rawVal <= 0) return;
+          const logRaw = Math.log(1 + rawVal);
+          const logMin = Math.log(1 + Math.min(1000, minVal || 1000));
+          const logMax = Math.log(1 + (maxVal || 120000));
+          intensity = Math.max(0.35, Math.min(1.0, (logRaw - logMin) / Math.max(0.01, logMax - logMin)));
+        } else if (type === 'covered_maus') {
+          rawVal = Number(s.covered_maus) || Number(s.peya_users) || 0;
+          if (rawVal <= 0) return;
+          const logRaw = Math.log(1 + rawVal);
+          const logMin = Math.log(1 + Math.min(800, minVal || 800));
+          const logMax = Math.log(1 + (maxVal || 100000));
+          intensity = Math.max(0.35, Math.min(1.0, (logRaw - logMin) / Math.max(0.01, logMax - logMin)));
+        } else if (type === 'dmart_maus') {
+          rawVal = Number(s.dmart_users) || 0;
+          if (rawVal <= 0) return;
+        } else if (type === 'penetration') {
+          rawVal = Number(s.penetration_pct) || 0;
+          if (rawVal <= 0) return;
+        } else if (type === 'seamless_worst') {
+          const seamless = Number(s.seamless_delivery_pct) || 78;
+          rawVal = seamless;
+          intensity = Math.max(0.35, Math.min(1.0, (86 - seamless) / 16));
+        } else if (type === 'seamless_best') {
+          const seamless = Number(s.seamless_delivery_pct) || 82;
+          rawVal = seamless;
+          intensity = Math.max(0.35, Math.min(1.0, (seamless - 74) / 18));
+        } else if (type === 'afv') rawVal = Number(s.afv_aov_amount) || 15.2;
+        else if (type === 'late_orders') rawVal = Number(s.order_late_pct) || 7.5;
+        else if (type === 'orders') rawVal = ordersVal;
+        else if (type === 'gmv_dmart') rawVal = Number(s.total_net_sales) || (ordersVal * 15);
+        else if (type === 'cpo') rawVal = Number(s.rider_cpo_dmarts) || Number((1.25 + ((Number(s.avg_delivery_time_min) || 21) * 0.055)).toFixed(2));
+
+        if (rawVal <= 0) return;
+
+        const cosLat = Math.cos(baseLat * Math.PI / 180);
+        if (type !== 'seamless_worst' && type !== 'seamless_best') {
+          intensity = maxVal > minVal ? Math.max(0.35, (rawVal - minVal) / (maxVal - minVal)) : 0.65;
+        }
+
+        // Obtener la geometría oficial del shape para no derramar calor en el océano o cerros (ej. Antofagasta)
+        let storePolyFeature = null;
+        const normWhId = String(s.warehouse_id).trim();
+        const pData = multiDatePolygonsMap.get(normWhId) || CLIENT_MEMORY_CACHE.polygons.get(normWhId);
+        if (pData && pData.geojson && typeof turf !== 'undefined') {
+          try {
+            if (pData.geojson.type === 'Polygon' || pData.geojson.type === 'MultiPolygon') {
+              storePolyFeature = turf.cleanCoords(turf.feature(pData.geojson));
+            }
+          } catch(e) {}
+        }
+
+        function pushPointIfInside(pLat, pLng, weightVal) {
+          if (type === 'covered_maus' || type === 'dmart_maus' || type === 'orders') {
+            if (storePolyFeature && typeof turf !== 'undefined') {
+              try {
+                const pt = turf.point([pLng, pLat]);
+                if (!turf.booleanPointInPolygon(pt, storePolyFeature)) {
+                  return;
+                }
+              } catch(e) {}
+            }
+          }
+          points.push({
+            lat: pLat,
+            lng: pLng,
+            latLng: new google.maps.LatLng(pLat, pLng),
+            weight: weightVal,
+            rawVal: rawVal
+          });
+        }
+
+        // Radio proporcional a la cobertura urbana
+        const maxRadiusDeg = Math.min(0.024, Math.max(0.012, Math.sqrt(areaVal / Math.PI) * 0.007));
+        const isFrictionLayer = (type === 'seamless_worst' || type === 'late_orders');
+
+        // RESOLUCIÓN CUADRA POR CUADRA EN ZOOM CERCANO (zoom >= 15):
+        // Genera micro-puntos densos con dispersión orgánica (jitter determinista) para no formar líneas rectas de cuadrícula
+        if (currentZoom >= 15 && mapBounds && typeof mapBounds.getNorthEast === 'function') {
+          const bNE = mapBounds.getNorthEast();
+          const bSW = mapBounds.getSouthWest();
+          const minLatVis = Math.max(baseLat - maxRadiusDeg, bSW.lat());
+          const maxLatVis = Math.min(baseLat + maxRadiusDeg, bNE.lat());
+          const minLngVis = Math.max(baseLng - (maxRadiusDeg / cosLat), bSW.lng());
+          const maxLngVis = Math.min(baseLng + (maxRadiusDeg / cosLat), bNE.lng());
+
+          // Paso por cuadra (~80m):
+          const stepLat = currentZoom >= 17 ? 0.00065 : 0.00095;
+          const stepLng = stepLat / cosLat;
+
+          // Función determinista de dispersión urbana orgánica (evita líneas rectas de matriz)
+          function getOrganicJitter(lat, lng, seed) {
+            const v = Math.sin(lat * 123.456 + lng * 789.012 + seed * 45.678) * 10000.0;
+            return (v - Math.floor(v)) - 0.5;
+          }
+
+          for (let pLat = minLatVis; pLat <= maxLatVis; pLat += stepLat) {
+            for (let pLng = minLngVis; pLng <= maxLngVis; pLng += stepLng) {
+              const dLat = (pLat - baseLat);
+              const dLng = (pLng - baseLng) * cosLat;
+              const distDeg = Math.sqrt(dLat * dLat + dLng * dLng);
+              if (distDeg > maxRadiusDeg) continue;
+
+              const distRatio = distDeg / maxRadiusDeg;
+              let ptWeight = isFrictionLayer
+                ? Math.max(1, Math.round(intensity * (0.3 + distRatio * 1.4) * 11))
+                : Math.max(1, Math.round(intensity * (1.2 - distRatio * 0.75) * 11));
+
+              // Desplazamiento orgánico sobre la manzana urbana
+              const jLat = getOrganicJitter(pLat, pLng, 1) * (stepLat * 0.72);
+              const jLng = getOrganicJitter(pLat, pLng, 2) * (stepLng * 0.72);
+              const realLat = Number((pLat + jLat).toFixed(6));
+              const realLng = Number((pLng + jLng).toFixed(6));
+
+              pushPointIfInside(realLat, realLng, ptWeight);
+
+              // En zonas de alta demanda en zoom micro (>=16), agregar punto satélite orgánico
+              if (currentZoom >= 16 && ptWeight >= 5) {
+                const jLat2 = getOrganicJitter(pLat, pLng, 3) * (stepLat * 0.85);
+                const jLng2 = getOrganicJitter(pLat, pLng, 4) * (stepLng * 0.85);
+                pushPointIfInside(
+                  Number((pLat + jLat2).toFixed(6)),
+                  Number((pLng + jLng2).toFixed(6)),
+                  Math.max(1, Math.round(ptWeight * 0.75))
+                );
+              }
+            }
+          }
+        } else if (isFrictionLayer) {
+          // CAPA DE FRICCIÓN Y RETRASOS VIALES (Seamless Negativo y Late Orders):
+          // En La Plata y cualquier ciudad, la fricción operativa ocurre LEJOS del almacén (en la periferia urbana).
+          // El epicentro (tienda) tiene 0 fricción.
+          // Malla continua de 4 anillos densos (30%, 55%, 78%, 100%) con pesos crecientes hacia el borde
+          [
+            { r: maxRadiusDeg * 0.30, count: 6,  weightFactor: 2.0 },
+            { r: maxRadiusDeg * 0.55, count: 10, weightFactor: 5.5 },
+            { r: maxRadiusDeg * 0.78, count: 14, weightFactor: 9.0 },
+            { r: maxRadiusDeg * 1.00, count: 18, weightFactor: 12.0 }
+          ].forEach(ring => {
+            const step = (Math.PI * 2) / ring.count;
+            for (let k = 0; k < ring.count; k++) {
+              const rad = k * step;
+              const pLat = Number((baseLat + ring.r * Math.cos(rad)).toFixed(6));
+              const pLng = Number((baseLng + (ring.r * Math.sin(rad)) / cosLat).toFixed(6));
+              pushPointIfInside(pLat, pLng, Math.max(1, Math.round(intensity * ring.weightFactor)));
+            }
+          });
+
+        } else {
+          // CAPAS DE VOLUMEN Y EXCELENCIA (Órdenes, MAUs, Seamless Positivo):
+          pushPointIfInside(baseLat, baseLng, Math.round(intensity * 14));
+
+          // Para Platform MAUs: generamos 5 anillos expansivos hacia los barrios periféricos no cubiertos
+          const ringsConfig = (type === 'peya_maus')
+            ? [
+                { r: maxRadiusDeg * 0.35, count: 6,  weightFactor: 11.0 },
+                { r: maxRadiusDeg * 0.70, count: 10, weightFactor: 8.0 },
+                { r: maxRadiusDeg * 1.15, count: 14, weightFactor: 5.5 },
+                { r: maxRadiusDeg * 1.65, count: 18, weightFactor: 3.5 },
+                { r: maxRadiusDeg * 2.20, count: 22, weightFactor: 2.0 }
+              ]
+            : [
+                { r: maxRadiusDeg * 0.25, count: 6,  weightFactor: 11.0 },
+                { r: maxRadiusDeg * 0.50, count: 10, weightFactor: 7.5 },
+                { r: maxRadiusDeg * 0.75, count: 14, weightFactor: 4.5 },
+                { r: maxRadiusDeg * 1.00, count: 18, weightFactor: 2.5 }
+              ];
+
+          ringsConfig.forEach(ring => {
+            const step = (Math.PI * 2) / ring.count;
+            for (let k = 0; k < ring.count; k++) {
+              const rad = k * step;
+              const pLat = Number((baseLat + ring.r * Math.cos(rad)).toFixed(6));
+              const pLng = Number((baseLng + (ring.r * Math.sin(rad)) / cosLat).toFixed(6));
+              pushPointIfInside(pLat, pLng, Math.max(1, Math.round(intensity * ring.weightFactor)));
+            }
+          });
+        }
+      });
+
+      return points;
+    }
+
+    function renderHeatmapProgressively(targetStores, layerType) {
+      if (HEATMAP_PROGRESSIVE_TIMER) clearTimeout(HEATMAP_PROGRESSIVE_TIMER);
+
+      const metricLabel = HEATMAP_METRIC_LABELS[layerType] || layerType;
+      const currentMonth = getCurrentActiveMonth();
+      const activeCountry = document.getElementById('filter-country').value || 'ALL';
+      const cacheKey = `${layerType}__${activeCountry}__${currentMonth}`;
+
+      // Si ya está en caché, renderizar instantáneamente a 0 ms sin barra de espera
+      if (HEATMAP_CACHE.has(cacheKey)) {
+        const cachedPoints = HEATMAP_CACHE.get(cacheKey);
+        renderGoogleHeatmap(cachedPoints, layerType);
+        updateHeatmapScaleLegend(layerType, null, cachedPoints);
+        updateHeatmapProgress(100, `${metricLabel} listo (desde caché)`);
+        return;
+      }
+
+      // Calibrar cotas fijas de la ciudad para evitar saltos térmicos
+      calibrateHeatmapStableBounds(layerType);
+      const stable = HEATMAP_STABLE_BOUNDS[layerType] || { min: 0, max: 100 };
+
+      const totalStores = targetStores.length;
+      if (totalStores === 0) {
+        updateHeatmapProgress(100, 'Sin tiendas');
+        return;
+      }
+
+      // Tamaño de micro-lote: procesar de 4 a 6 tiendas por cuadro para que cargue "de a poco"
+      const batchSize = Math.max(3, Math.ceil(totalStores / 6));
+      let currentIdx = 0;
+      let accumulatedPoints = [];
+
+      updateHeatmapProgress(12, `Iniciando ${metricLabel}...`);
+
+      function processBatch() {
+        if (currentHeatmapLayer !== layerType) {
+          updateHeatmapProgress(100, 'Cancelado');
+          return;
+        }
+
+        const nextIdx = Math.min(currentIdx + batchSize, totalStores);
+        const batch = targetStores.slice(currentIdx, nextIdx);
+
+        const batchPoints = generatePointsForStoreBatch(batch, layerType, stable.min, stable.max);
+        accumulatedPoints = accumulatedPoints.concat(batchPoints);
+
+        // Renderizar progresivamente en el canvas para que aparezca "de a poco"
+        renderGoogleHeatmap(accumulatedPoints, layerType);
+
+        currentIdx = nextIdx;
+        const progressPct = Math.min(94, Math.round((currentIdx / totalStores) * 92) + 6);
+        updateHeatmapProgress(progressPct, `Cargando tiendas (${currentIdx}/${totalStores})...`);
+
+        if (currentIdx < totalStores) {
+          HEATMAP_PROGRESSIVE_TIMER = setTimeout(processBatch, 25);
+        } else {
+          renderGoogleHeatmap(accumulatedPoints, layerType);
+
+          // Guardar en caché permanente de sesión
+          HEATMAP_CACHE.set(cacheKey, accumulatedPoints);
+          updateHeatmapProgress(100, `${metricLabel} listo (${accumulatedPoints.length} puntos)`);
+          updateHeatmapScaleLegend(layerType, null, accumulatedPoints);
+          window.logLiveDebug(`[Heatmap OK] ${accumulatedPoints.length} puntos renderizados progresivamente para ${metricLabel}`, 'success');
+        }
+      }
+
+      processBatch();
+    }
+
+    window.ACTIVE_REAL_BQ_POINTS = [];
+    window.IS_USING_REAL_BQ_HEATMAP = false;
+
+    window.updateHeatmapViewportPoints = function() {
+      if (!map || !currentHeatmapLayer || currentHeatmapLayer === 'none' || !gHeatmapLayer) return;
+      const bounds = map.getBounds();
+      if (!bounds) return;
+
+      const zoom = (map && map.getZoom) ? map.getZoom() : 14;
+
+      // ── REGLA CRÍTICA: SI EL USUARIO YA CARGÓ PUNTOS REALES DE BIGQUERY, NUNCA BORRARLOS AL HACER ZOOM O MOVER EL MAPA ──
+      if (window.IS_USING_REAL_BQ_HEATMAP && window.ACTIVE_REAL_BQ_POINTS && window.ACTIVE_REAL_BQ_POINTS.length > 0) {
+        if (typeof gHeatmapLayer.draw === 'function') {
+          gHeatmapLayer.draw();
+        }
+        return;
+      }
+
+      // Expandir bounds del viewport con un buffer de 7 km (~0.065°) para incluir todas las tiendas que despachan hacia esta zona
+      const bNE = bounds.getNorthEast();
+      const bSW = bounds.getSouthWest();
+      const bufferDeg = 0.065;
+      const expandedMinLat = bSW.lat() - bufferDeg;
+      const expandedMaxLat = bNE.lat() + bufferDeg;
+      const expandedMinLng = bSW.lng() - bufferDeg;
+      const expandedMaxLng = bNE.lng() + bufferDeg;
+
+      // Buscar tiendas cuya ubicación física o cobertura esté dentro del alcance de esta vista
+      const candidateStores = allWarehouses.filter(w => {
+        const pos = getWarehousePosition(w);
+        if (!pos) return false;
+        return pos.lat >= expandedMinLat && pos.lat <= expandedMaxLat &&
+               pos.lng >= expandedMinLng && pos.lng <= expandedMaxLng;
+      });
+
+      if (candidateStores.length === 0) {
+        if (typeof gHeatmapLayer.draw === 'function') gHeatmapLayer.draw();
+        return;
+      }
+
+      calibrateHeatmapStableBounds(currentHeatmapLayer);
+      const stable = HEATMAP_STABLE_BOUNDS[currentHeatmapLayer] || { min: 0, max: 100 };
+      const pts = generatePointsForStoreBatch(candidateStores, currentHeatmapLayer, stable.min, stable.max, bounds, zoom);
+      if (pts && pts.length > 0 && typeof gHeatmapLayer.setPoints === 'function') {
+        gHeatmapLayer.setPoints(pts);
+        const countEl = document.getElementById('heatmap-points-count');
+        if (countEl) countEl.textContent = pts.length.toLocaleString('es-AR') + ' en visión';
+      }
+    };
+
+    // ── GESTIÓN DE CACHÉ LOCAL PERSISTENTE (IndexedDB, localStorage & RAM) PARA PUNTOS REALES BQ ──
+    const LOCAL_STORAGE_HEATMAP_PREFIX = 'allmap_bq_real_pts_';
+    const REAL_HEATMAP_CACHE = new Map(); // key: cacheKey -> rawPoints
+    let PENDING_HEATMAP_PAYLOAD = null;
+
+    // Motor IndexedDB para almacenamiento ilimitado sin restricciones de cuota de 5MB
+    const IDB_HEATMAP_DB = 'AllMapRealHeatmapDB';
+    const IDB_HEATMAP_STORE = 'real_points';
+
+    function openHeatmapIndexedDB() {
+      return new Promise((resolve) => {
+        if (typeof window === 'undefined' || !window.indexedDB) {
+          resolve(null);
+          return;
+        }
+        try {
+          const req = window.indexedDB.open(IDB_HEATMAP_DB, 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(IDB_HEATMAP_STORE)) {
+              db.createObjectStore(IDB_HEATMAP_STORE, { keyPath: 'key' });
+            }
+          };
+          req.onsuccess = (e) => resolve(e.target.result);
+          req.onerror = () => resolve(null);
+        } catch(e) {
+          resolve(null);
+        }
+      });
+    }
+
+    async function idbSaveHeatmapPoints(key, data) {
+      try {
+        const db = await openHeatmapIndexedDB();
+        if (!db) return false;
+        return new Promise((resolve) => {
+          const tx = db.transaction(IDB_HEATMAP_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_HEATMAP_STORE);
+          store.put({ key: key, data: data, timestamp: Date.now() });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch(e) {
+        return false;
+      }
+    }
+
+    async function idbGetHeatmapPoints(key) {
+      try {
+        const db = await openHeatmapIndexedDB();
+        if (!db) return null;
+        return new Promise((resolve) => {
+          const tx = db.transaction(IDB_HEATMAP_STORE, 'readonly');
+          const store = tx.objectStore(IDB_HEATMAP_STORE);
+          const req = store.get(key);
+          req.onsuccess = () => resolve(req.result ? req.result.data : null);
+          req.onerror = () => resolve(null);
+        });
+      } catch(e) {
+        return null;
+      }
+    }
+
+    async function idbDeleteHeatmapPoints(key) {
+      try {
+        const db = await openHeatmapIndexedDB();
+        if (!db) return false;
+        return new Promise((resolve) => {
+          const tx = db.transaction(IDB_HEATMAP_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_HEATMAP_STORE);
+          store.delete(key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch(e) {
+        return false;
+      }
+    }
+
+    function saveRealPointsToLocalStorage(cacheKey, rawPoints, metaDetails = {}) {
+      if (!rawPoints || !Array.isArray(rawPoints)) return;
+      try {
+        // 1. Guardar en memoria RAM rápida de sesión
+        REAL_HEATMAP_CACHE.set(cacheKey, rawPoints);
+
+        // 2. Guardar en IndexedDB (sin límites de 5MB, persistencia garantizada post-recarga)
+        idbSaveHeatmapPoints(cacheKey, rawPoints);
+
+        // 3. Guardar en localStorage con estructura compacta de arrays [lat, lng, peya, dmart, orders]
+        const compact = rawPoints.map(p => [
+          Number(Number(p.lat).toFixed(5)),
+          Number(Number(p.lng).toFixed(5)),
+          Number(p.peya_users || 0),
+          Number(p.dmart_users || 0),
+          Number(p.dmart_orders || 0)
+        ]);
+
+        const storageKey = LOCAL_STORAGE_HEATMAP_PREFIX + cacheKey;
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(compact));
+        } catch(quotaErr) {
+          console.warn('[LocalStorage] Cuota excedida al guardar puntos, pero persistido en IndexedDB:', quotaErr);
+        }
+
+        // 4. Mantener índice de metadatos de zonas guardadas
+        let metaIndex = [];
+        try {
+          metaIndex = JSON.parse(localStorage.getItem('allmap_saved_zones_metadata') || '[]');
+        } catch(e) {}
+
+        metaIndex = metaIndex.filter(m => m.key !== cacheKey);
+        metaIndex.unshift({
+          key: cacheKey,
+          storageKey: storageKey,
+          zoneLabel: metaDetails.zoneLabel || 'Zona censada',
+          month: metaDetails.month || getCurrentActiveMonth(),
+          bounds: metaDetails.bounds || null,
+          pointsCount: rawPoints.length,
+          totalUsers: metaDetails.totalUsers || rawPoints.length,
+          timestamp: Date.now()
+        });
+        while (metaIndex.length > 40) {
+          const old = metaIndex.pop();
+          if (old && old.storageKey) {
+            try { localStorage.removeItem(old.storageKey); } catch(e) {}
+          }
+        }
+        try {
+          localStorage.setItem('allmap_saved_zones_metadata', JSON.stringify(metaIndex));
+        } catch(e) {}
+
+        window.logLiveDebug(`[Memoria Local OK] ${rawPoints.length} domicilios GPS persistidos en disco: ${cacheKey}`);
+        updateHeatmapMemoryStatusUI();
+      } catch(err) {
+        console.warn('[Memoria Local] Error en saveRealPointsToLocalStorage:', err);
+      }
+    }
+
+    function getRealPointsFromLocalStorage(cacheKey) {
+      if (!cacheKey) return null;
+      // 1. Memoria RAM
+      if (REAL_HEATMAP_CACHE.has(cacheKey)) {
+        return REAL_HEATMAP_CACHE.get(cacheKey);
+      }
+
+      // 2. Almacenamiento local del navegador (localStorage)
+      try {
+        const storageKey = cacheKey.startsWith(LOCAL_STORAGE_HEATMAP_PREFIX) ? cacheKey : (LOCAL_STORAGE_HEATMAP_PREFIX + cacheKey);
+        const stored = localStorage.getItem(storageKey);
+        if (stored) {
+          const compact = JSON.parse(stored);
+          if (Array.isArray(compact) && compact.length > 0) {
+            const rawPoints = compact.map(c => ({
+              lat: c[0],
+              lng: c[1],
+              peya_users: c[2],
+              dmart_users: c[3],
+              dmart_orders: c[4]
+            }));
+            REAL_HEATMAP_CACHE.set(cacheKey, rawPoints);
+            window.logLiveDebug(`[LocalStorage Hit] ${rawPoints.length} domicilios GPS recuperados de almacenamiento local`);
+            return rawPoints;
+          }
+        }
+      } catch(err) {}
+
+      // 3. Fallback asíncrono a IndexedDB
+      idbGetHeatmapPoints(cacheKey).then(idbPoints => {
+        if (idbPoints && Array.isArray(idbPoints) && idbPoints.length > 0) {
+          REAL_HEATMAP_CACHE.set(cacheKey, idbPoints);
+          if (!window.RAW_REAL_BQ_POINTS || window.RAW_REAL_BQ_POINTS.length === 0) {
+            loadCachedPointsInCurrentView({ key: cacheKey, pointsCount: idbPoints.length });
+          }
+        }
+      });
+
+      return null;
+    }
+
+    function findBestMatchingCachedZone(bounds, month) {
+      let metaIndex = [];
+      try {
+        metaIndex = JSON.parse(localStorage.getItem('allmap_saved_zones_metadata') || '[]');
+      } catch(e) {}
+      if (!metaIndex || metaIndex.length === 0) return null;
+
+      const targetMonth = month || getCurrentActiveMonth();
+      const center = (bounds && bounds.getCenter) ? bounds.getCenter() : (map && map.getCenter ? map.getCenter() : null);
+      if (!center) return metaIndex[0];
+
+      const cLat = center.lat();
+      const cLng = center.lng();
+
+      // 1. Intento estricto: mismo mes y dentro de 25 km
+      for (let i = 0; i < metaIndex.length; i++) {
+        const m = metaIndex[i];
+        if (m.month && m.month !== targetMonth) continue;
+        if (m.bounds) {
+          const bMidLat = (m.bounds.minLat + m.bounds.maxLat) / 2;
+          const bMidLng = (m.bounds.minLng + m.bounds.maxLng) / 2;
+          const dist = getDistanceKm(cLat, cLng, bMidLat, bMidLng);
+          if (dist <= 25) {
+            return m;
+          }
+        }
+      }
+
+      // 2. Intento flexible: cualquier mes dentro de 35 km de la zona
+      for (let i = 0; i < metaIndex.length; i++) {
+        const m = metaIndex[i];
+        if (m.bounds) {
+          const bMidLat = (m.bounds.minLat + m.bounds.maxLat) / 2;
+          const bMidLng = (m.bounds.minLng + m.bounds.maxLng) / 2;
+          const dist = getDistanceKm(cLat, cLng, bMidLat, bMidLng);
+          if (dist <= 35) {
+            return m;
+          }
+        }
+      }
+
+      // 3. Si solo hay 1 zona guardada en todo el navegador, devolverla para no pedir recalcular
+      if (metaIndex.length === 1) {
+        return metaIndex[0];
+      }
+
+      return null;
+    }
+
+    window.updateHeatmapMemoryStatusUI = function() {
+      const countBadge = document.getElementById('heatmap-memory-count-badge');
+      const statusText = document.getElementById('heatmap-memory-status-text');
+      const btnLoad = document.getElementById('btn-load-saved-zone-memory');
+      const btnClear = document.getElementById('btn-clear-heatmap-memory');
+      if (!countBadge || !statusText) return;
+
+      let metaIndex = [];
+      try {
+        metaIndex = JSON.parse(localStorage.getItem('allmap_saved_zones_metadata') || '[]');
+      } catch(e) {}
+
+      const totalZones = metaIndex.length;
+      let totalPoints = 0;
+      metaIndex.forEach(m => totalPoints += (m.pointsCount || 0));
+
+      countBadge.textContent = `${totalZones} zona${totalZones === 1 ? '' : 's'}`;
+
+      if (btnClear) {
+        btnClear.style.display = totalZones > 0 ? 'inline-block' : 'none';
+      }
+
+      if (totalZones === 0) {
+        statusText.textContent = 'Sin datos censados guardados en este navegador.';
+        if (btnLoad) btnLoad.style.display = 'none';
+        return;
+      }
+
+      const bounds = map ? map.getBounds() : null;
+      const matching = findBestMatchingCachedZone(bounds, getCurrentActiveMonth());
+
+      if (matching) {
+        statusText.innerHTML = `🟢 <b>${matching.zoneLabel}</b> guardada en tu memoria (${matching.pointsCount.toLocaleString('es-AR')} domicilios • 0 MB BQ)`;
+        if (btnLoad) {
+          btnLoad.style.display = 'inline-block';
+          btnLoad.textContent = `⚡ Cargar ${matching.zoneLabel} (${matching.pointsCount.toLocaleString('es-AR')} pts • 0 MB)`;
+        }
+      } else {
+        const latest = metaIndex[0];
+        statusText.innerHTML = `💾 Tenés <b>${totalZones} zona(s)</b> guardadas (${totalPoints.toLocaleString('es-AR')} domicilios totales). Última: <b>${latest.zoneLabel}</b>.`;
+        if (btnLoad) {
+          btnLoad.style.display = 'inline-block';
+          btnLoad.textContent = `🚀 Ir a ${latest.zoneLabel} y Cargar (${latest.pointsCount.toLocaleString('es-AR')} pts • 0 MB)`;
+        }
+      }
+    };
+
+    window.loadCachedPointsInCurrentView = function(targetZone) {
+      const bounds = map ? map.getBounds() : null;
+      let metaIndex = [];
+      try {
+        metaIndex = JSON.parse(localStorage.getItem('allmap_saved_zones_metadata') || '[]');
+      } catch(e) {}
+
+      const zone = targetZone || findBestMatchingCachedZone(bounds, getCurrentActiveMonth()) || (metaIndex.length > 0 ? metaIndex[0] : null);
+      if (!zone) {
+        showToast('No hay datos guardados para esta vista', 'warning');
+        return;
+      }
+
+      // Si el mapa está lejos de la zona guardada, centrar la cámara en ella
+      if (zone.bounds && map) {
+        const center = map.getCenter();
+        const bMidLat = (zone.bounds.minLat + zone.bounds.maxLat) / 2;
+        const bMidLng = (zone.bounds.minLng + zone.bounds.maxLng) / 2;
+        if (!center || getDistanceKm(center.lat(), center.lng(), bMidLat, bMidLng) > 15) {
+          map.panTo({ lat: bMidLat, lng: bMidLng });
+          if (map.getZoom() < 13) map.setZoom(14);
+        }
+      }
+
+      let rawPoints = getRealPointsFromLocalStorage(zone.key) || getRealPointsFromLocalStorage(zone.storageKey);
+      if (!rawPoints || rawPoints.length === 0) {
+        // Intentar desde IndexedDB
+        idbGetHeatmapPoints(zone.key).then(idbPts => {
+          if (idbPts && idbPts.length > 0) {
+            applyLoadedRealPointsToMap(idbPts, zone);
+          } else {
+            showToast('No se pudieron leer los puntos guardados', 'error');
+          }
+        });
+        return;
+      }
+
+      applyLoadedRealPointsToMap(rawPoints, zone);
+    };
+
+    function applyLoadedRealPointsToMap(rawPoints, zone) {
+      window.RAW_REAL_BQ_POINTS = rawPoints;
+      const targetLayer = currentHeatmapLayer && currentHeatmapLayer !== 'none' ? currentHeatmapLayer : 'peya_maus';
+      const realPoints = getRealPointsForLayer(rawPoints, targetLayer);
+      window.ACTIVE_REAL_BQ_POINTS = realPoints;
+      window.IS_USING_REAL_BQ_HEATMAP = true;
+
+      window.logLiveDebug(`[Memoria Local] ${rawPoints.length.toLocaleString('es-AR')} domicilios leídos de memoria interna para zona "${zone ? (zone.zoneLabel || zone.key) : 'Caché'}".`, 'info');
+
+      createOrUpdateHeatmapLayer(realPoints);
+
+      if (zone && zone.minLat && zone.maxLat && zone.minLng && zone.maxLng) {
+        drawCalculatedHeatmapArea(zone.minLat, zone.maxLat, zone.minLng, zone.maxLng, realPoints.length, rawPoints.length);
+        renderHeatmapCalculatedSummaryCard(zone, realPoints, rawPoints.length, '0.0', 0);
+      }
+
+      const srcBadge = document.getElementById('heatmap-data-source-badge');
+      if (srcBadge) {
+        srcBadge.textContent = 'Censo Real (Memoria Local • 0 MB)';
+        srcBadge.style.color = '#10b981';
+        srcBadge.style.background = 'rgba(16,185,129,0.12)';
+        srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
+      }
+
+      const pointsCountEl = document.getElementById('heatmap-points-count');
+      if (pointsCountEl) {
+        pointsCountEl.textContent = `${rawPoints.length.toLocaleString('es-AR')} domicilios (Memoria)`;
+      }
+
+      const banner = document.getElementById('map-heatmap-mode-banner');
+      const bannerText = document.getElementById('map-heatmap-mode-text');
+      const bannerDot = document.getElementById('map-heatmap-mode-dot');
+      if (banner) {
+        banner.style.display = 'flex';
+        banner.style.borderColor = 'rgba(16,185,129,0.5)';
+        banner.style.color = '#10b981';
+        if (bannerDot) bannerDot.style.background = '#10b981';
+        if (bannerText) bannerText.textContent = `✓ ${rawPoints.length.toLocaleString('es-AR')} domicilios cargados de tu memoria interna (${zone ? zone.zoneLabel : 'Zona'}) • 0 MB BQ`;
+      }
+
+      showToast(`✓ ${rawPoints.length.toLocaleString('es-AR')} domicilios cargados desde tu memoria interna (0 MB BigQuery)`, 'success');
+      updateHeatmapMemoryStatusUI();
+    }
+
+    window.closeHeatmapBqConfirmModal = function() {
+      const modal = document.getElementById('heatmap-bq-confirm-modal');
+      if (modal) modal.style.display = 'none';
+      PENDING_HEATMAP_PAYLOAD = null;
+    };
+
+    window.calculateRealHeatmapForCurrentView = function() {
+      if (!map || !currentHeatmapLayer || currentHeatmapLayer === 'none') {
+        showToast('Seleccioná primero una métrica en el menú de Mapa de Calor', 'warning');
+        return;
+      }
+
+      const bounds = map.getBounds();
+      if (!bounds) {
+        showToast('Esperando que el mapa cargue los límites visibles...', 'warning');
+        return;
+      }
+
+      const bNE = bounds.getNorthEast();
+      const bSW = bounds.getSouthWest();
+      const minLat = Number(bSW.lat().toFixed(4));
+      const maxLat = Number(bNE.lat().toFixed(4));
+      const minLng = Number(bSW.lng().toFixed(4));
+      const maxLng = Number(bNE.lng().toFixed(4));
+      const currentMonth = getCurrentActiveMonth();
+      const activeCountry = document.getElementById('filter-country').value || '';
+      const activeCity = document.getElementById('filter-city').value || '';
+      const activeNeigh = document.getElementById('filter-neighborhood').value || '';
+
+      // Inferir automáticamente el país real a partir de las coordenadas del encuadre
+      let detectedCountry = activeCountry;
+      const centerLat = (minLat + maxLat) / 2;
+      const centerLng = (minLng + maxLng) / 2;
+      const nearestStore = allWarehouses.find(w => {
+        const pos = getWarehousePosition(w);
+        return pos && Math.abs(pos.lat - centerLat) < 0.8 && Math.abs(pos.lng - centerLng) < 0.8;
+      });
+      if (nearestStore && nearestStore.country) {
+        detectedCountry = nearestStore.country;
+        const countryEl = document.getElementById('filter-country');
+        if (countryEl && countryEl.value !== detectedCountry) {
+          countryEl.value = detectedCountry;
+          syncComboboxDisplay('country');
+        }
+      }
+
+      const resolvedCountryCode = getCountryCode({ country: detectedCountry });
+      const cacheKey = `${currentMonth}__${minLat}_${maxLat}_${minLng}_${maxLng}`;
+
+      PENDING_HEATMAP_PAYLOAD = {
+        month_date: currentMonth,
+        min_lat: minLat,
+        max_lat: maxLat,
+        min_lng: minLng,
+        max_lng: maxLng,
+        country_code: resolvedCountryCode,
+        cacheKey: cacheKey
+      };
+
+      // Obtener elementos del modal de estimación de costo
+      const modal = document.getElementById('heatmap-bq-confirm-modal');
+      const zoneEl = document.getElementById('heatmap-bq-modal-zone-name');
+      const metricEl = document.getElementById('heatmap-bq-modal-metric-name');
+      const monthEl = document.getElementById('heatmap-bq-modal-month-name');
+      const bytesEl = document.getElementById('heatmap-bq-modal-bytes-estimate');
+      const slotsEl = document.getElementById('heatmap-bq-modal-slots-estimate');
+      const descEl = document.getElementById('heatmap-bq-modal-desc');
+      const confirmBtn = document.getElementById('btn-confirm-heatmap-bq');
+
+      const metricLabel = HEATMAP_METRIC_LABELS[currentHeatmapLayer] || currentHeatmapLayer;
+      const zoneLabel = activeNeigh ? `${activeNeigh} (${activeCity || activeCountry})` : (activeCity ? `${activeCity} (${activeCountry})` : `Vista actual del mapa [${minLat.toFixed(2)}, ${minLng.toFixed(2)}]`);
+
+      if (zoneEl) zoneEl.textContent = zoneLabel;
+      if (metricEl) metricEl.textContent = metricLabel;
+      if (monthEl) monthEl.textContent = currentMonth;
+
+      const cachedRaw = getRealPointsFromLocalStorage(cacheKey);
+
+      if (cachedRaw && cachedRaw.length > 0) {
+        if (descEl) descEl.innerHTML = `Esta vista ya fue consultada y está <b>guardada en tu almacenamiento local (localStorage)</b>. Podés proyectar los <b>${cachedRaw.length.toLocaleString('es-AR')} domicilios reales</b> al instante con 0 costo de BigQuery.`;
+        if (bytesEl) bytesEl.textContent = '0 MB (Almacenamiento Local)';
+        if (slotsEl) slotsEl.textContent = '0 Slots (0 ms)';
+        if (confirmBtn) confirmBtn.textContent = `Cargar ${cachedRaw.length.toLocaleString('es-AR')} Domicilios desde Caché Local (0 MB)`;
+      } else {
+        if (descEl) descEl.innerHTML = 'Se ejecutará una consulta espacial directa en BigQuery contra las tablas <code>qc_coverage_customer_location</code> y <code>fact_orders</code> para geolocalizar las coordenadas GPS exactas en este encuadre.';
+        if (bytesEl) bytesEl.textContent = '~380 MB a ~680 MB';
+        if (slotsEl) slotsEl.textContent = '~8 a 16 Slots';
+        if (confirmBtn) confirmBtn.textContent = 'Confirmar y Extraer Puntos Reales';
+      }
+
+      if (modal) modal.style.display = 'flex';
+    };
+
+    function getRealPointsForLayer(rawPoints, layerType) {
+      if (!rawPoints || !Array.isArray(rawPoints)) return [];
+      const type = String(layerType || currentHeatmapLayer || 'peya_maus').toLowerCase();
+
+      const result = [];
+      for (let i = 0; i < rawPoints.length; i++) {
+        const pt = rawPoints[i];
+        const pLat = Number(pt.lat);
+        const pLng = Number(pt.lng);
+        if (isNaN(pLat) || isNaN(pLng)) continue;
+
+        let rawVal = 0;
+        let weight = 0;
+
+        if (type === 'orders') {
+          rawVal = Number(pt.dmart_orders) || 0;
+          if (rawVal <= 0) continue; // Si no tiene órdenes, NO emite calor en el mapa de pedidos
+          weight = Math.max(1, Math.min(25, rawVal));
+        } else if (type === 'dmart_maus') {
+          rawVal = Number(pt.dmart_users) || 0;
+          if (rawVal <= 0) continue; // Si no es comprador D-Mart, NO emite calor en el mapa de compradores
+          weight = Math.max(1, Math.min(25, rawVal));
+        } else if (type === 'covered_maus') {
+          rawVal = Number(pt.peya_users) || 1;
+          weight = Math.max(1, Math.min(25, rawVal));
+        } else {
+          // peya_maus (Platform MAUs por defecto)
+          rawVal = Number(pt.peya_users) || 1;
+          weight = Math.max(1, Math.min(25, rawVal));
+        }
+
+        result.push({
+          lat: pLat,
+          lng: pLng,
+          latLng: new google.maps.LatLng(pLat, pLng),
+          weight: weight,
+          rawVal: rawVal,
+          peya_users: Number(pt.peya_users || 0),
+          dmart_users: Number(pt.dmart_users || 0),
+          dmart_orders: Number(pt.dmart_orders || 0),
+          isRealBigQuery: true
+        });
+      }
+      return result;
+    }
+
+    window.executeRealHeatmapBigQuery = function() {
+      const payload = PENDING_HEATMAP_PAYLOAD;
+      window.closeHeatmapBqConfirmModal();
+
+      if (!payload) return;
+
+      const cacheKey = payload.cacheKey;
+      const cachedRaw = getRealPointsFromLocalStorage(cacheKey);
+
+      if (cachedRaw && cachedRaw.length > 0) {
+        window.RAW_REAL_BQ_POINTS = cachedRaw;
+        const realPoints = getRealPointsForLayer(cachedRaw, currentHeatmapLayer);
+        window.ACTIVE_REAL_BQ_POINTS = realPoints;
+        window.IS_USING_REAL_BQ_HEATMAP = true;
+
+        createOrUpdateHeatmapLayer(realPoints);
+
+        let totalUsers = 0;
+        let totalOrders = 0;
+        cachedRaw.forEach(p => {
+          totalUsers += Number(p.peya_users || 0);
+          totalOrders += Number(p.dmart_orders || 0);
+        });
+
+        const countEl = document.getElementById('heatmap-points-count');
+        if (countEl) countEl.textContent = `${totalUsers.toLocaleString('es-AR')} usuarios únicos (${cachedRaw.length.toLocaleString('es-AR')} domicilios) • 100% Censado`;
+
+        const srcBadge = document.getElementById('heatmap-data-source-badge');
+        if (srcBadge) {
+          srcBadge.textContent = '✓ Censo 100% Real (BigQuery GPS)';
+          srcBadge.style.color = '#10b981';
+          srcBadge.style.background = 'rgba(16,185,129,0.12)';
+          srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
+        }
+
+        const pill = document.getElementById('map-heatmap-bq-pill');
+        const pillText = document.getElementById('map-heatmap-bq-pill-text');
+        if (pillText) pillText.textContent = `✓ ${totalUsers.toLocaleString('es-AR')} usuarios (100% Censado • ${cachedRaw.length.toLocaleString('es-AR')} domicilios)`;
+        if (pill) {
+          pill.style.borderColor = '#10b981';
+          pill.style.color = '#10b981';
+        }
+
+        const banner = document.getElementById('map-heatmap-mode-banner');
+        const bannerDot = document.getElementById('map-heatmap-mode-dot');
+        const bannerText = document.getElementById('map-heatmap-mode-text');
+        if (banner) {
+          banner.style.display = 'flex';
+          banner.style.borderColor = 'rgba(16,185,129,0.5)';
+          banner.style.color = '#10b981';
+          if (bannerDot) bannerDot.style.background = '#10b981';
+          if (bannerText) bannerText.textContent = `✓ CENSO 100% COMPLETO (BIGQUERY GPS) • ${totalUsers.toLocaleString('es-AR')} usuarios censados en ${cachedRaw.length.toLocaleString('es-AR')} domicilios (0 omitidos • Caché Local • 0 MB)`;
+        }
+
+        // Dibujar marco perimetral visual en forma de cuadrado del área censada por BigQuery
+        drawCalculatedHeatmapArea(payload.min_lat, payload.max_lat, payload.min_lng, payload.max_lng, realPoints.length, totalUsers);
+
+        // Mostrar la ventana fija con las ubicaciones y métricas del área censada por BigQuery
+        renderHeatmapCalculatedSummaryCard(payload, realPoints, totalUsers, '0.0', 0);
+
+        showToast(`Censo 100% cargado desde memoria: ${totalUsers.toLocaleString('es-AR')} usuarios únicos (${cachedRaw.length.toLocaleString('es-AR')} domicilios GPS • 0 MB)`, 'info');
+        updateHeatmapScaleLegend(currentHeatmapLayer, null, realPoints);
+        return;
+      }
+
+      const pill = document.getElementById('map-heatmap-bq-pill');
+      const pillText = document.getElementById('map-heatmap-bq-pill-text');
+      const btnLabel = document.getElementById('btn-calc-real-heatmap-label');
+      if (pillText) pillText.textContent = 'Consultando BigQuery...';
+      if (btnLabel) btnLabel.textContent = 'Consultando BQ...';
+
+      showToast('Consultando BigQuery: Extrayendo domicilios GPS reales...', 'info');
+
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(function(res) {
+            try {
+              if (pillText) pillText.textContent = 'Calcular Puntos Reales en esta Vista (BQ)';
+              if (btnLabel) btnLabel.textContent = 'Calcular Puntos Reales (BQ)';
+
+              if (res && res.success && Array.isArray(res.points)) {
+                window.RAW_REAL_BQ_POINTS = res.points;
+                // Guardar permanentemente en localStorage
+                saveRealPointsToLocalStorage(cacheKey, res.points);
+
+                const realPoints = getRealPointsForLayer(res.points, currentHeatmapLayer);
+                window.ACTIVE_REAL_BQ_POINTS = realPoints;
+                window.IS_USING_REAL_BQ_HEATMAP = true;
+
+                createOrUpdateHeatmapLayer(realPoints);
+
+                let totalUsers = 0;
+                let totalOrders = 0;
+                res.points.forEach(p => {
+                  totalUsers += Number(p.peya_users || 0);
+                  totalOrders += Number(p.dmart_orders || 0);
+                });
+
+                // Mostrar exactamente los puntos cargados en la barra lateral
+                const srcBadge = document.getElementById('heatmap-data-source-badge');
+                if (srcBadge) {
+                  srcBadge.textContent = '✓ Censo 100% Real (BigQuery GPS)';
+                  srcBadge.style.color = '#10b981';
+                  srcBadge.style.background = 'rgba(16,185,129,0.12)';
+                  srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
+                }
+
+                const countEl = document.getElementById('heatmap-points-count');
+                if (countEl) {
+                  countEl.textContent = `${totalUsers.toLocaleString('es-AR')} usuarios únicos (${realPoints.length.toLocaleString('es-AR')} domicilios) • 100% Censado`;
+                }
+
+                const mb = (Number(res.bytesProcessed || 0) / (1024 * 1024)).toFixed(1);
+                const slots = res.slotsUsed || Math.max(1, Math.round((res.slotsMs || 0) / 1000)) || 10;
+
+                // Mostrar en la píldora superior flotante
+                if (pillText) {
+                  pillText.textContent = `✓ ${totalUsers.toLocaleString('es-AR')} usuarios (100% Censado • ${realPoints.length.toLocaleString('es-AR')} domicilios)`;
+                }
+                if (pill) {
+                  pill.style.borderColor = '#10b981';
+                  pill.style.color = '#10b981';
+                }
+
+                // Actualizar banner superior de modo
+                const banner = document.getElementById('map-heatmap-mode-banner');
+                const bannerDot = document.getElementById('map-heatmap-mode-dot');
+                const bannerText = document.getElementById('map-heatmap-mode-text');
+                if (banner) {
+                  banner.style.display = 'flex';
+                  banner.style.borderColor = 'rgba(16,185,129,0.5)';
+                  banner.style.color = '#10b981';
+                  if (bannerDot) bannerDot.style.background = '#10b981';
+                  bannerText.textContent = `✓ CENSO 100% COMPLETO (BIGQUERY GPS) • ${totalUsers.toLocaleString('es-AR')} usuarios censados en ${realPoints.length.toLocaleString('es-AR')} domicilios (0 omitidos • ${mb} MB • ${slots} Slots)`;
+                }
+
+                // Guardar permanentemente en la caja de última consulta en la barra lateral
+                const bqBox = document.getElementById('heatmap-last-bq-box');
+                const bqDetails = document.getElementById('heatmap-last-bq-details');
+                const bqTime = document.getElementById('heatmap-last-bq-time');
+                if (bqBox) bqBox.style.display = 'block';
+                if (bqDetails) bqDetails.textContent = `${mb} MB facturados • ${slots} Slots • ${totalUsers.toLocaleString('es-AR')} usuarios (${realPoints.length.toLocaleString('es-AR')} domicilios)`;
+                if (bqTime) bqTime.textContent = new Date().toTimeString().split(' ')[0];
+
+                // Registrar en los logs de diagnóstico en vivo
+                window.logLiveDebug(`[BigQuery OK] Censo 100% completo: ${totalUsers} usuarios en ${realPoints.length} domicilios GPS | ${mb} MB facturados | ${slots} Slots`, 'success');
+
+                // Actualizar contador del navbar de forma inmediata e inquebrantable
+                window.recordBigQueryConsumption(res.bytesProcessed, res.monthBytesProcessed);
+
+                updateHeatmapScaleLegend(currentHeatmapLayer, null, realPoints);
+
+                // Dibujar líneas perimetrales visuales del área calculada por BigQuery
+                drawCalculatedHeatmapArea(payload.min_lat, payload.max_lat, payload.min_lng, payload.max_lng, realPoints.length, totalUsers);
+
+                // Mostrar la ventana fija con las ubicaciones y métricas del área censada por BigQuery
+                renderHeatmapCalculatedSummaryCard(payload, realPoints, totalUsers, mb, slots);
+
+                showToast(`✓ BigQuery completado y guardado en almacenamiento local: ${realPoints.length.toLocaleString('es-AR')} domicilios reales cargados (${mb} MB procesados • ${slots} Slots)`, 'success');
+              } else {
+                showToast(res && res.error ? `Aviso BigQuery: ${res.error}` : 'No se encontraron coordenadas en esta vista', 'warning');
+                window.logLiveDebug(`Aviso BigQuery: ${res ? res.error || '0 coordenadas' : 'Sin respuesta'}`, 'warn');
+              }
+            } catch(renderErr) {
+              window.logLiveDebug(`Error procesando respuesta BigQuery: ${renderErr.message}`, 'error');
+              console.error(renderErr);
+              showToast('Error procesando respuesta de BigQuery: ' + renderErr.message, 'error');
+            }
+          })
+          .withFailureHandler(function(err) {
+            if (pillText) pillText.textContent = 'Calcular Puntos Reales en esta Vista (BQ)';
+            if (btnLabel) btnLabel.textContent = 'Calcular Puntos Reales (BQ)';
+            const errMsg = err && err.message ? err.message : String(err);
+            showToast('Error consultando puntos en BigQuery: ' + errMsg, 'error');
+            window.logLiveDebug('Error en llamada BigQuery: ' + errMsg, 'error');
+          })
+          .fetchRealHeatmapPoints(payload);
+      } else {
+        setTimeout(() => {
+          if (pillText) pillText.textContent = 'Calcular Puntos Reales en esta Vista (BQ)';
+          if (btnLabel) btnLabel.textContent = 'Calcular Puntos Reales (BQ)';
+          showToast('Modo local: Puntos BigQuery simulados', 'info');
+        }, 1000);
+      }
+    };
+
+    window.HEATMAP_CALCULATED_OVERLAYS = window.HEATMAP_CALCULATED_OVERLAYS || [];
+
+    function clearCalculatedHeatmapAreas() {
+      if (window.HEATMAP_CALCULATED_OVERLAYS && Array.isArray(window.HEATMAP_CALCULATED_OVERLAYS)) {
+        window.HEATMAP_CALCULATED_OVERLAYS.forEach(ov => {
+          if (ov && typeof ov.setMap === 'function') ov.setMap(null);
+        });
+        window.HEATMAP_CALCULATED_OVERLAYS = [];
+      }
+    }
+
+    function drawCalculatedHeatmapArea(minLat, maxLat, minLng, maxLng, pointCount, totalUsers) {
+      if (!map) return;
+      clearCalculatedHeatmapAreas();
+
+      const nLat = Math.max(Number(minLat), Number(maxLat));
+      const sLat = Math.min(Number(minLat), Number(maxLat));
+      const eLng = Math.max(Number(minLng), Number(maxLng));
+      const wLng = Math.min(Number(minLng), Number(maxLng));
+
+      const bounds = {
+        north: nLat,
+        south: sLat,
+        east: eLng,
+        west: wLng
+      };
+
+      // Marco perimetral cian neón nativo en forma de cuadrado perfecto
+      const rect = new google.maps.Rectangle({
+        bounds: bounds,
+        strokeColor: '#06b6d4',
+        strokeOpacity: 1.0,
+        strokeWeight: 3.5,
+        fillColor: '#06b6d4',
+        fillOpacity: 0.05,
+        map: map,
+        zIndex: 9999,
+        clickable: false
+      });
+
+      window.HEATMAP_CALCULATED_OVERLAYS.push(rect);
+    }
+
+    function closeHeatmapCalculatedSummaryCard() {
+      const card = document.getElementById('heatmap-calculated-summary-card');
+      if (card) card.style.display = 'none';
+    }
+
+    function renderHeatmapCalculatedSummaryCard(payload, realPoints, totalUsers, mb, slots) {
+      const card = document.getElementById('heatmap-calculated-summary-card');
+      if (!card) return;
+
+      const minLat = Number(payload.min_lat);
+      const maxLat = Number(payload.max_lat);
+      const minLng = Number(payload.min_lng);
+      const maxLng = Number(payload.max_lng);
+
+      const latDistKm = Math.abs(maxLat - minLat) * 111.139;
+      const lngDistKm = Math.abs(maxLng - minLng) * (111.320 * Math.cos(((minLat + maxLat) / 2) * Math.PI / 180));
+      const areaKm2 = (latDistKm * lngDistKm).toFixed(1);
+
+      const ptsEl = document.getElementById('hm-card-points');
+      const usersEl = document.getElementById('hm-card-users');
+      const mbEl = document.getElementById('hm-card-mb');
+      const boundsEl = document.getElementById('hm-card-bounds-label');
+      const timeEl = document.getElementById('hm-card-time-label');
+
+      if (ptsEl) ptsEl.textContent = (realPoints && realPoints.length ? realPoints.length : 0).toLocaleString('es-AR');
+      if (usersEl) usersEl.textContent = (totalUsers || 0).toLocaleString('es-AR');
+      if (mbEl) mbEl.textContent = `${mb} MB (${slots} Slots)`;
+      if (boundsEl) boundsEl.textContent = `Área: ~${areaKm2} km² (${latDistKm.toFixed(1)} × ${lngDistKm.toFixed(1)} km)`;
+      if (timeEl) timeEl.textContent = `Censo: ${new Date().toTimeString().split(' ')[0]}`;
+
+      // Buscar almacenes que caen dentro del área censada (o tienen su cobertura allí)
+      const coveredStores = allWarehouses.filter(w => {
+        const pos = getWarehousePosition(w);
+        if (!pos) return false;
+        return pos.lat >= minLat - 0.015 && pos.lat <= maxLat + 0.015 && pos.lng >= minLng - 0.015 && pos.lng <= maxLng + 0.015;
+      });
+
+      const countEl = document.getElementById('hm-card-stores-count');
+      if (countEl) countEl.textContent = `${coveredStores.length} tienda(s)`;
+
+      const listEl = document.getElementById('hm-card-stores-list');
+      if (listEl) {
+        if (coveredStores.length === 0) {
+          listEl.innerHTML = '<div style="font-size:10px; color:var(--text-sheet-muted); font-style:italic; padding:4px;">Área censada sin darkstores centrales (periferia / zona de expansión).</div>';
+        } else {
+          listEl.innerHTML = coveredStores.map(w => {
+            const ords = Number(w.orders || 0);
+            const peyaU = Number(w.peya_users || 0);
+            return `
+              <div style="font-size:10px; font-weight:700; color:var(--text-sheet-body); display:flex; justify-content:space-between; align-items:center; padding:5px 8px; background:var(--bg-sheet-bar); border-radius:5px; border:1px solid var(--border-sheet);">
+                <div style="display:flex; align-items:center; gap:5px; overflow:hidden;">
+                  <span style="display:inline-block; width:6.5px; height:6.5px; border-radius:50%; background:#06b6d4; flex-shrink:0;"></span>
+                  <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:800;" title="${w.warehouse_name}">${w.warehouse_name}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; font-family:'JetBrains Mono',monospace; font-size:9.5px;">
+                  <span style="color:#06b6d4;">${peyaU.toLocaleString('es-AR')} MAUs</span>
+                  <span style="color:var(--brand-red); font-weight:800;">${ords.toLocaleString('es-AR')} órd.</span>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      }
+
+      card.style.display = 'block';
+    }
+
+    function changeHeatmapLayer(layerType) {
+      if (HEATMAP_PROGRESSIVE_TIMER) clearTimeout(HEATMAP_PROGRESSIVE_TIMER);
+      currentHeatmapLayer = layerType;
+
+      const realBtn = document.getElementById('btn-calc-real-heatmap');
+      const realPill = document.getElementById('map-heatmap-bq-pill');
+      const realPillText = document.getElementById('map-heatmap-bq-pill-text');
+      const banner = document.getElementById('map-heatmap-mode-banner');
+      const bannerDot = document.getElementById('map-heatmap-mode-dot');
+      const bannerText = document.getElementById('map-heatmap-mode-text');
+      const srcBadge = document.getElementById('heatmap-data-source-badge');
+
+      if (layerType === 'none') {
+        clearCalculatedHeatmapAreas();
+        closeHeatmapCalculatedSummaryCard();
+        if (realBtn) realBtn.style.display = 'none';
+        if (realPill) realPill.style.display = 'none';
+        if (banner) banner.style.display = 'none';
+
+        if (gHeatmapLayer) {
+          try { gHeatmapLayer.setMap(null); } catch(e) {}
+          gHeatmapLayer = null;
+        }
+
+        updateHeatmapProgress(100);
+        const pill = document.getElementById('heatmap-loading-pill');
+        if (pill) pill.style.display = 'none';
+
+        // Zoom 100% libre sin ninguna restricción cuando el heatmap está inactivo
+        if (map) map.setOptions({ maxZoom: null, minZoom: null });
+        updateHeatmapVerificationUI(false, '—', 0, 'none');
+        updateHeatmapScaleLegend('none');
+        showToast('Mapa de calor desactivado', 'info');
+        window.logLiveDebug('Heatmap desactivado por el usuario');
+        if (activePolygonsMap) {
+          activePolygonsMap.forEach(e => {
+            if (e && e.polygon) e.polygon.setOptions({ fillOpacity: 0.28 });
+          });
+        }
+        return;
+      }
+
+      if (realBtn) realBtn.style.display = 'flex';
+      if (realPill) realPill.style.display = 'flex';
+
+      // 1. Si no tenemos puntos en memoria RAM pero sí en caché local para esta vista, cargarlos de inmediato
+      if (!window.RAW_REAL_BQ_POINTS || window.RAW_REAL_BQ_POINTS.length === 0) {
+        let metaIndex = [];
+        try {
+          metaIndex = JSON.parse(localStorage.getItem('allmap_saved_zones_metadata') || '[]');
+        } catch(e) {}
+
+        const cachedZone = findBestMatchingCachedZone(map ? map.getBounds() : null, currentMonth) || (metaIndex.length > 0 ? metaIndex[0] : null);
+        if (cachedZone) {
+          const raw = getRealPointsFromLocalStorage(cachedZone.key) || getRealPointsFromLocalStorage(cachedZone.storageKey);
+          if (raw && raw.length > 0) {
+            window.RAW_REAL_BQ_POINTS = raw;
+          } else {
+            // Fallback reactivo a IndexedDB si localStorage fue purgado
+            idbGetHeatmapPoints(cachedZone.key).then(idbPts => {
+              if (idbPts && idbPts.length > 0) {
+                window.RAW_REAL_BQ_POINTS = idbPts;
+                changeHeatmapLayer(layerType);
+              }
+            });
+          }
+        }
+      }
+
+      // ── SI TENEMOS DATOS REALES DE BIGQUERY (EN RAM O CACHÉ): REUTILIZARLOS AL INSTANTE (0 MB) ──
+      if (window.RAW_REAL_BQ_POINTS && window.RAW_REAL_BQ_POINTS.length > 0) {
+        const reweighted = getRealPointsForLayer(window.RAW_REAL_BQ_POINTS, layerType);
+        window.ACTIVE_REAL_BQ_POINTS = reweighted;
+        window.IS_USING_REAL_BQ_HEATMAP = true;
+
+        if (srcBadge) {
+          srcBadge.textContent = '✓ Datos Reales (BigQuery GPS)';
+          srcBadge.style.color = '#10b981';
+          srcBadge.style.background = 'rgba(16,185,129,0.12)';
+          srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
+        }
+
+        const countEl = document.getElementById('heatmap-points-count');
+        if (countEl) countEl.textContent = `${reweighted.length.toLocaleString('es-AR')} domicilios (${HEATMAP_METRIC_LABELS[layerType] || layerType})`;
+
+        if (realPillText) realPillText.textContent = `✓ Puntos Reales BQ (${reweighted.length.toLocaleString('es-AR')} domicilios)`;
+        if (realPill) { realPill.style.borderColor = '#10b981'; realPill.style.color = '#10b981'; }
+
+        if (banner) {
+          banner.style.display = 'flex';
+          banner.style.borderColor = 'rgba(16,185,129,0.5)';
+          banner.style.color = '#10b981';
+          if (bannerDot) bannerDot.style.background = '#10b981';
+          if (bannerText) bannerText.textContent = `✓ DATOS REALES • ${reweighted.length.toLocaleString('es-AR')} domicilios con ${HEATMAP_METRIC_LABELS[layerType] || layerType}`;
+        }
+
+        createOrUpdateHeatmapLayer(reweighted);
+        if (gHeatmapLayer && typeof gHeatmapLayer.draw === 'function') {
+          gHeatmapLayer.draw();
+        }
+
+        updateHeatmapScaleLegend(layerType, null, reweighted);
+        return;
+      }
+
+      // ── MODO ESPERA DE CENSO REAL BIGQUERY ──
+      window.IS_USING_REAL_BQ_HEATMAP = false;
+      window.ACTIVE_REAL_BQ_POINTS = [];
+
+      if (srcBadge) {
+        srcBadge.textContent = 'Pendiente de Censo BQ';
+        srcBadge.style.color = '#0284c7';
+        srcBadge.style.background = 'rgba(2,132,199,0.12)';
+        srcBadge.style.borderColor = 'rgba(2,132,199,0.3)';
+      }
+
+      if (realPillText) realPillText.textContent = 'Calcular Puntos Reales en esta Vista (BQ)';
+      if (realPill) { realPill.style.borderColor = '#0284c7'; realPill.style.color = '#0284c7'; }
+
+      if (banner) {
+        banner.style.display = 'flex';
+        banner.style.borderColor = 'rgba(2,132,199,0.5)';
+        banner.style.color = '#0284c7';
+        if (bannerDot) bannerDot.style.background = '#0284c7';
+        if (bannerText) bannerText.textContent = '📍 Presioná [ Calcular Puntos Reales BQ ] para censar y ver la demanda real por cuadra';
+      }
+
+      if (gHeatmapLayer) {
+        try { gHeatmapLayer.setMap(null); } catch(e) {}
+        gHeatmapLayer = null;
+      }
+
+      // Permitir deszoomear hasta nivel 10 para ver la ciudad entera sin restricciones
+      if (map) {
+        if (map.getZoom() < 10) {
+          map.setZoom(10);
+        }
+        map.setOptions({ maxZoom: 20, minZoom: 10 });
+      }
+
+      const metricLabel = HEATMAP_METRIC_LABELS[layerType] || layerType;
+      window.logLiveDebug(`changeHeatmapLayer ejecutado: métrica="${metricLabel}"`);
+    }
+
+    // ============================================================
+    // MODO Y NIVEL DEL HEATMAP: POR USUARIO VS POR PEDIDOS
+    // ============================================================
+    var isHeatmapUserLevel = true; // true = Nivel Usuario (Platform MAUs), false = Nivel Pedidos (Orders)
+
+    window.toggleHeatmapUserLevel = function(checked) {
+      isHeatmapUserLevel = Boolean(checked);
+      const chk = document.getElementById('chk-heatmap-user-level');
+      if (chk) chk.checked = isHeatmapUserLevel;
+
+      const lbl = document.getElementById('lbl-heatmap-user-level');
+      if (lbl) {
+        lbl.textContent = isHeatmapUserLevel ? 'Ver a Nivel Usuario (Platform MAUs)' : 'Ver a Nivel Pedidos (Confirmed Orders)';
+      }
+
+      const badge = document.getElementById('badge-heatmap-user-level');
+      if (badge) {
+        badge.textContent = isHeatmapUserLevel ? 'Usuarios' : 'Pedidos';
+        badge.style.color = isHeatmapUserLevel ? '#0284c7' : '#ea044e';
+        badge.style.background = isHeatmapUserLevel ? 'rgba(2,132,199,0.12)' : 'rgba(234,4,78,0.12)';
+      }
+
+      const scaleMetric = document.getElementById('heatmap-scale-metric-name');
+      if (scaleMetric) {
+        scaleMetric.textContent = isHeatmapUserLevel ? 'Platform MAUs' : 'Confirmed Orders';
+      }
+
+      currentHeatmapLayer = isHeatmapUserLevel ? 'peya_maus' : 'orders';
+      const sel = document.getElementById('heatmap-layer-select');
+      if (sel) sel.value = currentHeatmapLayer;
+
+      if (window.RAW_REAL_BQ_POINTS && window.RAW_REAL_BQ_POINTS.length > 0) {
+        const reweighted = getRealPointsForLayer(currentHeatmapLayer);
+        createOrUpdateHeatmapLayer(reweighted);
+      } else if (gHeatmapLayer && typeof gHeatmapLayer.draw === 'function') {
+        gHeatmapLayer.draw();
+      }
+
+      showToast(isHeatmapUserLevel ? 'Heatmap: Métrica a Nivel Usuario (Platform MAUs)' : 'Heatmap: Métrica a Nivel Pedidos (Orders)', 'info');
+      window.logLiveDebug(`[Heatmap] Nivel cambiado a: ${isHeatmapUserLevel ? 'USUARIO' : 'PEDIDOS'}`);
+    };
+
+    function aggregatePointsByStreetBlock(points, zoom) {
+      // Escala dinámica del tamaño de celda según el nivel de zoom:
+      // Zoom >= 16: ~100m (manzana individual estándar: 0.00095°)
+      // Zoom 15:    ~180m (0.0017°)
+      // Zoom 14:    ~360m (0.0034°)
+      // Zoom 13:    ~700m (0.0068°)
+      // Zoom <= 12: ~1500m (0.014°)
+      let stepLat = 0.00095;
+      if (zoom === 15) stepLat = 0.0017;
+      else if (zoom === 14) stepLat = 0.0034;
+      else if (zoom === 13) stepLat = 0.0068;
+      else if (zoom <= 12) stepLat = 0.014;
+
+      const firstLat = points[0] && points[0].lat ? Number(points[0].lat) : -34.6;
+      const cosLat = Math.cos(firstLat * (Math.PI / 180));
+      const stepLng = stepLat / Math.max(0.1, Math.abs(cosLat));
+
+      const mapBlocks = new Map();
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        const lat = Number(p.lat);
+        const lng = Number(p.lng);
+        if (isNaN(lat) || isNaN(lng)) continue;
+
+        const bLatIdx = Math.floor(lat / stepLat);
+        const bLngIdx = Math.floor(lng / stepLng);
+        const key = `${bLatIdx}_${bLngIdx}`;
+
+        let b = mapBlocks.get(key);
+        if (!b) {
+          b = {
+            minLat: bLatIdx * stepLat,
+            maxLat: (bLatIdx + 1) * stepLat,
+            minLng: bLngIdx * stepLng,
+            maxLng: (bLngIdx + 1) * stepLng,
+            centerLat: (bLatIdx + 0.5) * stepLat,
+            centerLng: (bLngIdx + 0.5) * stepLng,
+            users: 0,
+            orders: 0
+          };
+          mapBlocks.set(key, b);
+        }
+        b.users += Number(p.peya_users || p.rawVal || 1);
+        b.orders += Number(p.dmart_orders || 0);
+      }
+      return Array.from(mapBlocks.values());
+    }
+
+    // ============================================================
+    // MOTOR CANVAS HEATMAP OVERLAY (OPTIMIZADO AL MÁXIMO ABSOLUTO)
+    // Inicialización perezosa (Lazy) para nunca fallar si Google Maps carga asíncronamente
+    // ============================================================
+    let CanvasHeatmapOverlayClass = null;
+
+    function getCanvasHeatmapOverlayClass() {
+      if (CanvasHeatmapOverlayClass) return CanvasHeatmapOverlayClass;
+      if (typeof google === 'undefined' || !google.maps || !google.maps.OverlayView) return null;
+
+      class CanvasHeatmapOverlay extends google.maps.OverlayView {
+      constructor(dataOrOptions, options = {}) {
+        super();
+        let pts = [];
+        let opts = {};
+        if (Array.isArray(dataOrOptions)) {
+          pts = dataOrOptions;
+          opts = options || {};
+        } else if (dataOrOptions && typeof dataOrOptions === 'object') {
+          pts = dataOrOptions.data || [];
+          opts = dataOrOptions;
+        }
+        this.points = pts;
+        this.opacity = opts.opacity !== undefined ? opts.opacity : 0.85;
+        this.gradient = opts.gradient || [
+          'rgba(0, 255, 255, 0)',
+          'rgba(0, 255, 255, 1)',
+          'rgba(0, 191, 255, 1)',
+          'rgba(0, 127, 255, 1)',
+          'rgba(99, 102, 241, 1)',
+          'rgba(79, 70, 229, 1)'
+        ];
+        this.canvas = null;
+        this.ctx = null;
+        this.offscreenCanvas = document.createElement('canvas');
+        this.offscreenCtx = this.offscreenCanvas.getContext('2d', { willReadFrequently: true });
+        this.brushCanvas = document.createElement('canvas');
+        this.brushCtx = this.brushCanvas.getContext('2d');
+        this._lastBrushRadius = 0;
+        this.palette32 = this.createPalette32(this.gradient);
+        this.realPalette32 = this.createPalette32([
+          'rgba(0,0,0,0)',
+          'rgba(2,132,199,0.30)',  // Azul cielo suave inicial
+          'rgba(6,182,212,0.60)',  // Cian
+          'rgba(16,185,129,0.75)', // Verde Esmeralda
+          'rgba(245,158,11,0.85)', // Dorado / Ámbar
+          'rgba(234,4,78,0.95)'    // Rojo PeYa (SOLO PICO MÁXIMO)
+        ]);
+        this.estPalette32 = this.createPalette32([
+          'rgba(245,158,11,0)',
+          'rgba(251,191,36,0.30)',
+          '#fbbf24',
+          '#f59e0b',
+          '#d97706',
+          '#b45309'
+        ]);
+        if (opts.map) this.setMap(opts.map);
+      }
+
+      onAdd() {
+        this.canvas = document.createElement('canvas');
+        this.canvas.style.position = 'absolute';
+        this.canvas.style.top = '0';
+        this.canvas.style.left = '0';
+        this.canvas.style.pointerEvents = 'none';
+        this.canvas.style.opacity = this.opacity;
+        this.canvas.style.zIndex = '45';
+        this.ctx = this.canvas.getContext('2d');
+        const panes = this.getPanes();
+        if (panes && panes.overlayLayer) {
+          panes.overlayLayer.appendChild(this.canvas);
+          window.logLiveDebug('[CanvasHeatmap] Canvas overlay montado en panes.overlayLayer.', 'info');
+        } else {
+          window.logLiveDebug('[CanvasHeatmap ERROR] panes.overlayLayer no disponible en Google Maps', 'error');
+        }
+        this.draw();
+      }
+
+      draw() {
+        if (!this.canvas || !this.ctx || !this.getMap()) return;
+        if (!this.getProjection()) {
+          setTimeout(() => this.draw(), 30);
+          return;
+        }
+        if (this._rafId) cancelAnimationFrame(this._rafId);
+        this._rafId = requestAnimationFrame(() => {
+          this._renderHeatmap();
+        });
+      }
+
+      _updateBrush(radius) {
+        const r = Math.max(8, Math.round(radius));
+        const d = r * 2;
+        if (this._lastBrushRadius === r && this.brushCanvas.width === d) return;
+        this._lastBrushRadius = r;
+
+        this.brushCanvas.width = d;
+        this.brushCanvas.height = d;
+        this.brushCtx.clearRect(0, 0, d, d);
+
+        const grad = this.brushCtx.createRadialGradient(r, r, 0, r, r, r);
+        grad.addColorStop(0, 'rgba(0,0,0,1)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+        this.brushCtx.fillStyle = grad;
+        this.brushCtx.beginPath();
+        this.brushCtx.arc(r, r, r, 0, Math.PI * 2);
+        this.brushCtx.fill();
+      }
+
+      _renderHeatmap() {
+        if (!this.canvas || !this.ctx || !this.getMap()) return;
+        const overlayProjection = this.getProjection();
+        if (!overlayProjection) return;
+
+        const bounds = this.getMap().getBounds();
+        if (!bounds) return;
+
+        const sw = overlayProjection.fromLatLngToDivPixel(bounds.getSouthWest());
+        const ne = overlayProjection.fromLatLngToDivPixel(bounds.getNorthEast());
+        if (!sw || !ne) return;
+
+        const pad = 60;
+        const width = Math.max(10, Math.round(Math.abs(ne.x - sw.x) + pad * 2));
+        const height = Math.max(10, Math.round(Math.abs(sw.y - ne.y) + pad * 2));
+        const left = Math.round(Math.min(sw.x, ne.x) - pad);
+        const top = Math.round(Math.min(sw.y, ne.y) - pad);
+
+        if (this.canvas.width !== width || this.canvas.height !== height) {
+          this.canvas.width = width;
+          this.canvas.height = height;
+          this.canvas.style.width = width + 'px';
+          this.canvas.style.height = height + 'px';
+        }
+        this.canvas.style.left = left + 'px';
+        this.canvas.style.top = top + 'px';
+
+        const zoom = (this.getMap().getZoom) ? this.getMap().getZoom() : 13;
+        this.ctx.clearRect(0, 0, width, height);
+
+        const pts = this.points;
+        const len = pts.length;
+        const visiblePoints = [];
+
+        // 1. Filtrado ultra rápido con comparaciones numéricas primitivas
+        const bNE = bounds.getNorthEast();
+        const bSW = bounds.getSouthWest();
+        const minLat = bSW.lat();
+        const maxLat = bNE.lat();
+        const minLng = bSW.lng();
+        const maxLng = bNE.lng();
+
+        for (let i = 0; i < len; i++) {
+          const pt = pts[i];
+          const pLat = Number(pt.lat !== undefined ? pt.lat : (pt.latLng ? pt.latLng.lat() : 0));
+          const pLng = Number(pt.lng !== undefined ? pt.lng : (pt.latLng ? pt.latLng.lng() : 0));
+          if (pLat >= minLat && pLat <= maxLat && pLng >= minLng && pLng <= maxLng) {
+            visiblePoints.push(pt);
+          }
+        }
+
+        if (visiblePoints.length === 0) {
+          window.logLiveDebug(`[CanvasHeatmap] ⚠️ 0 puntos visibles en el encuadre actual de la cámara (Total en memoria: ${len.toLocaleString('es-AR')}). Viewport: Lat [${minLat.toFixed(3)}, ${maxLat.toFixed(3)}], Lng [${minLng.toFixed(3)}, ${maxLng.toFixed(3)}]`, 'warn');
+          return;
+        }
+
+        window.logLiveDebug(`[CanvasHeatmap] Renderizando ${visiblePoints.length.toLocaleString('es-AR')} puntos en canvas (${width}x${height}px, zoom ${zoom})...`, 'info');
+
+        // -------------------------------------------------------------
+        // HEATMAP NORMAL CLÁSICO EQUILIBRADO (NUNCA SE SATURA EN ROJO)
+        // -------------------------------------------------------------
+        const scale = 0.75;
+        const sW = Math.max(1, Math.round(width * scale));
+        const sH = Math.max(1, Math.round(height * scale));
+        if (this.offscreenCanvas.width !== sW || this.offscreenCanvas.height !== sH) {
+          this.offscreenCanvas.width = sW;
+          this.offscreenCanvas.height = sH;
+        } else {
+          this.offscreenCtx.clearRect(0, 0, sW, sH);
+        }
+
+        // Radio dinámico adaptativo para que no se empaste al alejar el zoom:
+        let baseR = 24;
+        if (zoom <= 10) baseR = 12;
+        else if (zoom <= 12) baseR = 16;
+        else if (zoom <= 14) baseR = 22;
+        else if (zoom >= 16) baseR = 30;
+
+        this._updateBrush(baseR);
+        const brush = this.brushCanvas;
+
+        // Normalización de intensidad:
+        // Evita saturar en rojo cuando hay miles de puntos en pantalla
+        const count = Math.max(30, visiblePoints.length);
+        const basePointAlpha = Math.min(0.14, Math.max(0.010, 55 / count));
+
+        for (let i = 0; i < visiblePoints.length; i++) {
+          const pt = visiblePoints[i];
+          const loc = pt.latLng || pt.location || (pt.lat !== undefined ? new google.maps.LatLng(pt.lat, pt.lng) : pt);
+          const pixel = overlayProjection.fromLatLngToDivPixel(loc);
+          if (!pixel) continue;
+
+          const px = (pixel.x - left) * scale;
+          const py = (pixel.y - top) * scale;
+
+          // Usar el valor real y el peso calculados específicamente para la métrica activa
+          const rawW = Number(pt.rawVal !== undefined ? pt.rawVal : (pt.weight || 1));
+          if (rawW <= 0) continue; // Si para esta métrica no tiene valor (ej. 0 órdenes), NO emite calor
+
+          const wFactor = Math.min(2.5, Math.max(0.7, Math.sqrt(rawW)));
+          const ptAlpha = Math.min(0.22, basePointAlpha * wFactor);
+          const ptR = baseR * (0.85 + Math.min(0.4, wFactor * 0.15));
+
+          this.offscreenCtx.globalAlpha = ptAlpha;
+          this.offscreenCtx.drawImage(brush, px - ptR, py - ptR, ptR * 2, ptR * 2);
+        }
+        this.offscreenCtx.globalAlpha = 1.0;
+
+        try {
+          const imgData = this.offscreenCtx.getImageData(0, 0, sW, sH);
+          const data32 = new Uint32Array(imgData.data.buffer);
+          const totalPixels = data32.length;
+          const palette32 = this.realPalette32 || this.palette32;
+
+          for (let i = 0; i < totalPixels; i++) {
+            const pixel = data32[i];
+            const alpha = (pixel >> 24) & 0xff;
+            if (alpha > 0) {
+              data32[i] = palette32[alpha];
+            }
+          }
+          this.offscreenCtx.putImageData(imgData, 0, 0);
+
+          this.ctx.imageSmoothingEnabled = true;
+          this.ctx.imageSmoothingQuality = 'high';
+          this.ctx.drawImage(this.offscreenCanvas, 0, 0, width, height);
+          window.logLiveDebug(`[CanvasHeatmap] ✓ Capa de calor dibujada exitosamente (${visiblePoints.length.toLocaleString('es-AR')} puntos).`, 'success');
+        } catch(e) {
+          window.logLiveDebug(`[CanvasHeatmap ERROR] Falló coloreo de píxeles: ${e.message}`, 'error');
+          console.error(e);
+        }
+
+        // Actualizar la escala de densidad en la barra lateral con los puntos reales en visión
+        if (visiblePoints.length > 0 && currentHeatmapLayer && currentHeatmapLayer !== 'none') {
+          updateHeatmapScaleLegend(currentHeatmapLayer, null, visiblePoints);
+        }
+      }
+
+      setPoints(points) {
+        this.points = points || [];
+        this.draw();
+      }
+
+      setGradient(gradient) {
+        this.gradient = gradient;
+        this.palette32 = this.createPalette32(gradient);
+        this.draw();
+      }
+
+      createPalette32(gradColors) {
+        const pCanvas = document.createElement('canvas');
+        pCanvas.width = 1;
+        pCanvas.height = 256;
+        const pCtx = pCanvas.getContext('2d');
+        const grad = pCtx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        const step = 1 / Math.max(1, gradColors.length - 1);
+        gradColors.forEach((c, idx) => {
+          grad.addColorStop(Math.min(1, idx * step), c);
+        });
+        pCtx.fillStyle = grad;
+        pCtx.fillRect(0, 0, 1, 256);
+        const pData = pCtx.getImageData(0, 0, 1, 256).data;
+        return new Uint32Array(pData.buffer);
+      }
+
+      onRemove() {
+        if (this._rafId) cancelAnimationFrame(this._rafId);
+        if (this.canvas && this.canvas.parentNode) {
+          this.canvas.parentNode.removeChild(this.canvas);
+        }
+        this.canvas = null;
+        this.ctx = null;
+        this.brushCanvas = null;
+        this.offscreenCanvas = null;
+      }
+    }
+
+    CanvasHeatmapOverlayClass = CanvasHeatmapOverlay;
+    window.CanvasHeatmapOverlay = CanvasHeatmapOverlay;
+    return CanvasHeatmapOverlayClass;
+  }
+
+  function createOrUpdateHeatmapLayer(points, opts = {}) {
+    if (!points || !Array.isArray(points) || points.length === 0) {
+      window.logLiveDebug('[Heatmap] createOrUpdateHeatmapLayer llamado con 0 puntos.', 'warn');
+      if (gHeatmapLayer) {
+        try { gHeatmapLayer.setMap(null); } catch(e) {}
+        gHeatmapLayer = null;
+      }
+      return null;
+    }
+
+    const len = points.length;
+
+    // 1. Calcular el Bounding Box de las coordenadas de los datos
+    let pMinLat = 90, pMaxLat = -90, pMinLng = 180, pMaxLng = -180;
+    let sampleValid = 0;
+    for (let i = 0; i < len; i++) {
+      const p = points[i];
+      const pLat = Number(p.lat !== undefined ? p.lat : (p.latLng ? p.latLng.lat() : 0));
+      const pLng = Number(p.lng !== undefined ? p.lng : (p.latLng ? p.latLng.lng() : 0));
+      if (!isNaN(pLat) && !isNaN(pLng) && pLat !== 0 && pLng !== 0) {
+        if (pLat < pMinLat) pMinLat = pLat;
+        if (pLat > pMaxLat) pMaxLat = pLat;
+        if (pLng < pMinLng) pMinLng = pLng;
+        if (pLng > pMaxLng) pMaxLng = pLng;
+        sampleValid++;
+      }
+    }
+
+    window.logLiveDebug(`[Heatmap] Procesando ${len.toLocaleString('es-AR')} puntos (${sampleValid.toLocaleString('es-AR')} válidos). Bounding Box datos: Lat [${pMinLat.toFixed(3)}, ${pMaxLat.toFixed(3)}], Lng [${pMinLng.toFixed(3)}, ${pMaxLng.toFixed(3)}]`, 'info');
+
+    // 2. Verificar si hay superposición con el viewport actual de la cámara
+    if (map) {
+      const curBounds = map.getBounds();
+      const curZoom = (map.getZoom) ? map.getZoom() : 13;
+      if (curBounds) {
+        const cNE = curBounds.getNorthEast();
+        const cSW = curBounds.getSouthWest();
+        const cMinLat = cSW.lat();
+        const cMaxLat = cNE.lat();
+        const cMinLng = cSW.lng();
+        const cMaxLng = cNE.lng();
+
+        window.logLiveDebug(`[Heatmap] Cámara actual: Lat [${cMinLat.toFixed(3)}, ${cMaxLat.toFixed(3)}], Lng [${cMinLng.toFixed(3)}, ${cMaxLng.toFixed(3)}] (Zoom ${curZoom})`, 'info');
+
+        const hasOverlap = !(pMinLat > cMaxLat || pMaxLat < cMinLat || pMinLng > cMaxLng || pMaxLng < cMinLng);
+        if (!hasOverlap) {
+          window.logLiveDebug(`[Heatmap] ⚠️ AVISO: Los ${len.toLocaleString('es-AR')} puntos pertenecen a otra zona fuera de la vista actual. Re-encuadrando automáticamente sobre la zona censada...`, 'warn');
+          try {
+            const dataBounds = new google.maps.LatLngBounds(
+              new google.maps.LatLng(pMinLat, pMinLng),
+              new google.maps.LatLng(pMaxLat, pMaxLng)
+            );
+            map.fitBounds(dataBounds, 40);
+          } catch(errFit) {
+            window.logLiveDebug(`[Heatmap] Error en fitBounds: ${errFit.message}`, 'error');
+          }
+        }
+      }
+    }
+
+    // 3. PRIORIDAD 1: Usar google.maps.visualization.HeatmapLayer nativo por GPU si está disponible
+    if (typeof google !== 'undefined' && google.maps && google.maps.visualization && google.maps.visualization.HeatmapLayer) {
+      try {
+        window.logLiveDebug(`[Heatmap] Inicializando motor oficial GPU google.maps.visualization.HeatmapLayer...`, 'info');
+        
+        const mData = [];
+        for (let i = 0; i < len; i++) {
+          const pt = points[i];
+          const pLat = Number(pt.lat !== undefined ? pt.lat : (pt.latLng ? pt.latLng.lat() : 0));
+          const pLng = Number(pt.lng !== undefined ? pt.lng : (pt.latLng ? pt.latLng.lng() : 0));
+          if (!isNaN(pLat) && !isNaN(pLng) && pLat !== 0) {
+            mData.push({
+              location: pt.latLng || new google.maps.LatLng(pLat, pLng),
+              weight: Math.max(1, Math.min(30, Number(pt.rawVal !== undefined ? pt.rawVal : (pt.weight || 1))))
+            });
+          }
+        }
+
+        const currentZoom = (map && map.getZoom) ? map.getZoom() : 14;
+        const dynRadius = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(currentZoom) : 28;
+
+        if (gHeatmapLayer && !(gHeatmapLayer instanceof google.maps.visualization.HeatmapLayer)) {
+          try { gHeatmapLayer.setMap(null); } catch(e) {}
+          gHeatmapLayer = null;
+        }
+
+        if (!gHeatmapLayer) {
+          gHeatmapLayer = new google.maps.visualization.HeatmapLayer({
+            data: mData,
+            map: map,
+            radius: dynRadius,
+            opacity: currentHeatmapOpacity || 0.65,
+            dissipating: true,
+            maxIntensity: 35
+          });
+        } else {
+          gHeatmapLayer.setData(mData);
+          gHeatmapLayer.set('radius', dynRadius);
+          gHeatmapLayer.set('opacity', currentHeatmapOpacity || 0.65);
+          if (gHeatmapLayer.getMap() !== map) gHeatmapLayer.setMap(map);
+        }
+
+        window.logLiveDebug(`[Heatmap] ✓ google.maps.visualization.HeatmapLayer activo con ${mData.length.toLocaleString('es-AR')} puntos (Radio ${dynRadius}px).`, 'success');
+        return gHeatmapLayer;
+      } catch(visErr) {
+        window.logLiveDebug(`[Heatmap] Falló google.maps.visualization.HeatmapLayer: ${visErr.message}. Usando CanvasHeatmapOverlay...`, 'warn');
+      }
+    }
+
+    // 4. FALLBACK: Usar CanvasHeatmapOverlayClass
+    window.logLiveDebug(`[Heatmap] Utilizando motor CanvasHeatmapOverlay...`, 'info');
+    const OverlayClass = getCanvasHeatmapOverlayClass();
+    if (!OverlayClass) {
+      window.logLiveDebug('[Heatmap] ERROR CRÍTICO: getCanvasHeatmapOverlayClass retornó null (Google Maps OverlayView no disponible)', 'error');
+      return null;
+    }
+
+    if (!gHeatmapLayer || !(gHeatmapLayer instanceof OverlayClass)) {
+      if (gHeatmapLayer) {
+        try { gHeatmapLayer.setMap(null); } catch(e) {}
+      }
+      gHeatmapLayer = new OverlayClass(points, Object.assign({ opacity: currentHeatmapOpacity || 0.75, map: map }, opts));
+      gHeatmapLayer.setMap(map);
+    } else {
+      gHeatmapLayer.setPoints(points);
+    }
+    if (typeof gHeatmapLayer.draw === 'function') {
+      gHeatmapLayer.draw();
+    }
+    return gHeatmapLayer;
+  }
+
+  function renderGoogleHeatmap(data, layerType) {
+      try {
+        if (gHeatmapLayer) {
+          try { gHeatmapLayer.setMap(null); } catch(e) {}
+          gHeatmapLayer = null;
+        }
+
+        const metricLabel = HEATMAP_METRIC_LABELS[layerType] || layerType;
+
+        if (!map) {
+          window.logLiveDebug('Aviso: Objeto map no está disponible aún para Heatmap', 'warn');
+          updateHeatmapVerificationUI(false, 'Mapa no inicializado', 0, metricLabel);
+          return;
+        }
+
+        if (!data || !Array.isArray(data) || data.length === 0) {
+          window.logLiveDebug('Aviso: No hay puntos válidos para renderizar el Heatmap', 'warn');
+          updateHeatmapVerificationUI(false, 'Sin puntos de coordenadas', 0, metricLabel);
+          return;
+        }
+
+        // Validar y sanitizar cada punto para prevenir InvalidValueError
+        const validPoints = [];
+        data.forEach(d => {
+          const lat = Number(d.lat);
+          const lng = Number(d.lng);
+          if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+            validPoints.push({
+              location: new google.maps.LatLng(lat, lng),
+              weight: Math.max(1, Math.min(50, Number(d.weight) || 1))
+            });
+          }
+        });
+
+        if (validPoints.length === 0) {
+          window.logLiveDebug('ERROR: Todos los puntos del Heatmap fueron descartados por coordenadas inválidas', 'error');
+          updateHeatmapVerificationUI(false, 'Coordenadas inválidas (NaN)', 0, metricLabel);
+          return;
+        }
+
+        const gradients = {
+          peya_maus: [
+            'rgba(30, 58, 138, 0)',
+            'rgba(59, 130, 246, 0.35)',
+            'rgba(6, 182, 212, 0.52)',
+            'rgba(16, 185, 129, 0.68)',
+            'rgba(245, 158, 11, 0.76)',
+            'rgba(234, 4, 78, 0.82)'
+          ],
+          covered_maus: [
+            'rgba(109, 40, 217, 0)',
+            'rgba(167, 139, 250, 0.35)',
+            'rgba(139, 92, 246, 0.52)',
+            'rgba(124, 58, 237, 0.68)',
+            'rgba(192, 132, 252, 0.78)',
+            'rgba(234, 4, 78, 0.82)'
+          ],
+          dmart_maus: [
+            'rgba(159, 18, 57, 0)',
+            'rgba(251, 113, 133, 0.35)',
+            'rgba(244, 63, 94, 0.52)',
+            'rgba(225, 29, 72, 0.68)',
+            'rgba(234, 4, 78, 0.80)',
+            'rgba(190, 18, 60, 0.82)'
+          ],
+          penetration: [
+            'rgba(15, 118, 110, 0)',
+            'rgba(94, 234, 212, 0.35)',
+            'rgba(45, 212, 191, 0.52)',
+            'rgba(20, 184, 166, 0.68)',
+            'rgba(16, 185, 129, 0.78)',
+            'rgba(5, 150, 105, 0.82)'
+          ],
+          seamless_worst: [
+            'rgba(254, 240, 138, 0)',
+            'rgba(253, 224, 71, 0.40)',
+            'rgba(249, 115, 22, 0.60)',
+            'rgba(239, 68, 68, 0.75)',
+            'rgba(185, 28, 28, 0.82)'
+          ],
+          seamless_best: [
+            'rgba(167, 243, 208, 0)',
+            'rgba(110, 231, 183, 0.40)',
+            'rgba(52, 211, 153, 0.60)',
+            'rgba(16, 185, 129, 0.75)',
+            'rgba(5, 150, 105, 0.82)'
+          ],
+          afv: [
+            'rgba(254, 243, 199, 0)',
+            'rgba(253, 230, 138, 0.40)',
+            'rgba(251, 191, 36, 0.60)',
+            'rgba(245, 158, 11, 0.75)',
+            'rgba(217, 119, 6, 0.82)'
+          ],
+          late_orders: [
+            'rgba(254, 226, 226, 0)',
+            'rgba(252, 165, 165, 0.40)',
+            'rgba(248, 113, 113, 0.60)',
+            'rgba(239, 68, 68, 0.75)',
+            'rgba(185, 28, 28, 0.82)'
+          ],
+          orders: [
+            'rgba(255, 228, 230, 0)',
+            'rgba(254, 205, 211, 0.40)',
+            'rgba(251, 113, 133, 0.60)',
+            'rgba(244, 63, 94, 0.75)',
+            'rgba(234, 4, 78, 0.82)'
+          ],
+          gmv_dmart: [
+            'rgba(209, 250, 229, 0)',
+            'rgba(110, 231, 183, 0.40)',
+            'rgba(52, 211, 153, 0.60)',
+            'rgba(16, 185, 129, 0.75)',
+            'rgba(5, 150, 105, 0.82)'
+          ]
+        };
+
+        const currentZoom = (map && map.getZoom) ? map.getZoom() : 14;
+        const dynRadius = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(currentZoom) : 36;
+
+        // Crear HeatmapLayer con array nativo compatible o fallback automático a CanvasHeatmapOverlay
+        try {
+          if (google.maps.visualization && google.maps.visualization.HeatmapLayer) {
+            gHeatmapLayer = new google.maps.visualization.HeatmapLayer({
+              data: validPoints,
+              map: map,
+              radius: dynRadius,
+              opacity: currentHeatmapOpacity || 0.55,
+              dissipating: true,
+              maxIntensity: 32
+            });
+            if (gradients[layerType]) {
+              gHeatmapLayer.set('gradient', gradients[layerType]);
+            }
+          } else {
+            throw new Error('HeatmapLayer no disponible en SDK Google Maps');
+          }
+        } catch(instErr) {
+          window.logLiveDebug('Activando motor nativo CanvasHeatmapOverlay: ' + instErr.message, 'info');
+          const CustomOverlay = getCanvasHeatmapOverlayClass();
+          if (CustomOverlay) {
+            gHeatmapLayer = new CustomOverlay({
+              data: validPoints,
+              map: map,
+              radius: dynRadius,
+              opacity: currentHeatmapOpacity || 0.55,
+              gradient: gradients[layerType] || gradients.peya_maus
+            });
+          }
+        }
+
+        // Atenuar polígonos rojos de cobertura para que no tapen el brillo del heatmap
+        try {
+          if (multiDatePolygonsMap) {
+            multiDatePolygonsMap.forEach(e => {
+              if (e && e.polygon && e.polygon.setOptions) e.polygon.setOptions({ fillOpacity: 0.05 });
+            });
+          }
+          if (activePolygonsMap) {
+            activePolygonsMap.forEach(e => {
+              if (e && e.polygon && e.polygon.setOptions) e.polygon.setOptions({ fillOpacity: 0.05 });
+            });
+          }
+        } catch(e) {}
+
+        // Actualizar verificación y leyenda visual dinámica en la interfaz
+        updateHeatmapVerificationUI(true, 'Activa (OK)', validPoints.length, metricLabel);
+        updateHeatmapScaleLegend(layerType, gradients, validPoints);
+        window.logLiveDebug(`[Heatmap OK] ${validPoints.length} puntos proyectados en el mapa para ${metricLabel}`, 'success');
+        showToast(`Heatmap activo: ${metricLabel} (${validPoints.length} puntos)`, 'success');
+      } catch(fatalErr) {
+        window.logLiveDebug('EXCEPCION DENTRO DE renderGoogleHeatmap: ' + fatalErr.message + '\n' + (fatalErr.stack || ''), 'error');
+        console.error('Heatmap render error:', fatalErr);
+      }
+    }
+
+    let HEATMAP_STABLE_BOUNDS = {};
+
+    function calibrateHeatmapStableBounds(layerType) {
+      const type = String(layerType || '').toLowerCase();
+      if (!type || type === 'none') return;
+
+      const activeCountry = document.getElementById('filter-country').value;
+      const stores = allWarehouses.filter(w => {
+        if (!w.is_active) return false;
+        if (activeCountry && w.country !== activeCountry) return false;
+        return true;
+      });
+
+      let min = Infinity;
+      let max = -Infinity;
+
+      stores.forEach(s => {
+        let val = 0;
+
+        if (type === 'peya_maus') val = Number(s.peya_users) || 0;
+        else if (type === 'covered_maus') val = Number(s.covered_maus) || Number(s.peya_users) || 0;
+        else if (type === 'dmart_maus') val = Number(s.dmart_users) || 0;
+        else if (type === 'penetration') val = Number(s.penetration_pct) || 0;
+        else if (type === 'seamless_worst' || type === 'seamless_best') val = Number(s.seamless_delivery_pct) || 0;
+        else if (type === 'afv') val = Number(s.afv_aov_amount) || 0;
+        else if (type === 'late_orders') val = Number(s.order_late_pct) || 0;
+        else if (type === 'orders') val = Number(s.orders) || 0;
+        else if (type === 'gmv_dmart') val = Number(s.total_net_sales) || 0;
+        else if (type === 'cpo') val = Number(s.rider_cpo_dmarts) || 0;
+
+        if (!isNaN(val) && val > 0) {
+          if (val < min) min = val;
+          if (val > max) max = val;
+        }
+      });
+
+      if (min === Infinity || min === max) {
+        min = 0;
+        max = 100;
+      }
+
+      HEATMAP_STABLE_BOUNDS[type] = { min, max };
+    }
+
+    // ── Actualización de la Escala de Color y Concentración Dinámica y Estable ──
+    function updateHeatmapScaleLegend(layerType, gradients, points = []) {
+      const container = document.getElementById('heatmap-legend-container');
+      if (!container) return;
+      if (layerType === 'none') {
+        container.style.display = 'none';
+        return;
+      }
+      container.style.display = 'flex';
+
+      const metricLabel = HEATMAP_METRIC_LABELS[layerType] || layerType;
+      const metricEl = document.getElementById('heatmap-scale-metric-name');
+      if (metricEl) metricEl.textContent = metricLabel;
+
+      const gradColors = (gradients && gradients[layerType]) || [
+        'rgba(0, 255, 255, 0.2)', '#00ffff', '#007fff', '#6366f1', '#4f46e5'
+      ];
+      const barEl = document.getElementById('heatmap-gradient-bar');
+      if (barEl && gradColors && gradColors.length > 0) {
+        barEl.style.background = `linear-gradient(to right, ${gradColors.join(', ')})`;
+      }
+
+      const minEl = document.getElementById('heatmap-legend-min');
+      const midEl = document.getElementById('heatmap-legend-mid');
+      const maxEl = document.getElementById('heatmap-legend-max');
+
+      // Obtener cotas estables para evitar fluctuaciones aleatorias al desplazar el mapa
+      if (!HEATMAP_STABLE_BOUNDS[layerType]) {
+        calibrateHeatmapStableBounds(layerType);
+      }
+
+      const stable = HEATMAP_STABLE_BOUNDS[layerType] || { min: 0, max: 100 };
+      let minVal = stable.min;
+      let maxVal = stable.max;
+
+      // Si hay puntos en pantalla, la Escala de Densidad refleja dinámicamente lo que se está viendo en el mapa
+      if (points && points.length > 0) {
+        let pMin = Infinity, pMax = -Infinity;
+        points.forEach(p => {
+          const v = (p.rawVal !== undefined) ? Number(p.rawVal) : Number(p.weight || 0);
+          if (!isNaN(v) && v > 0) {
+            if (v < pMin) pMin = v;
+            if (v > pMax) pMax = v;
+          }
+        });
+        if (pMin !== Infinity && pMax !== -Infinity) {
+          minVal = pMin;
+          maxVal = pMax;
+        }
+      }
+
+      if (minVal === maxVal) {
+        minVal = minVal * 0.9;
+        maxVal = maxVal * 1.1;
+      }
+
+      const midVal = (minVal + maxVal) / 2;
+
+      // Formato dinámico según la métrica activa
+      if (layerType === 'penetration' || layerType === 'seamless_worst' || layerType === 'seamless_best' || layerType === 'late_orders') {
+        if (minEl) minEl.textContent = `${minVal.toFixed(1)}%`;
+        if (midEl) midEl.textContent = `${midVal.toFixed(1)}%`;
+        if (maxEl) maxEl.textContent = `${maxVal.toFixed(1)}%`;
+      } else if (layerType === 'afv' || layerType === 'cpo') {
+        if (minEl) minEl.textContent = `$ ${minVal.toFixed(2)}`;
+        if (midEl) midEl.textContent = `$ ${midVal.toFixed(2)}`;
+        if (maxEl) maxEl.textContent = `$ ${maxVal.toFixed(2)}`;
+      } else {
+        if (minEl) minEl.textContent = Math.round(minVal).toLocaleString('es-AR');
+        if (midEl) midEl.textContent = Math.round(midVal).toLocaleString('es-AR');
+        if (maxEl) maxEl.textContent = Math.round(maxVal).toLocaleString('es-AR');
+      }
+    }
+
+    // ── Autocarga reactiva del Heatmap al mover o hacer zoom en el mapa ──
+    function refreshHeatmapForViewport() {
+      if (!map || !currentHeatmapLayer || currentHeatmapLayer === 'none') return;
+      const points = generateLocalHeatmapPoints(currentHeatmapLayer);
+      if (gHeatmapLayer) {
+        if (gHeatmapLayer instanceof CanvasHeatmapOverlay) {
+          gHeatmapLayer.points = points;
+          gHeatmapLayer.draw();
+        } else if (typeof gHeatmapLayer.setData === 'function') {
+          gHeatmapLayer.setData(points);
+        }
+        updateHeatmapVerificationUI(true, 'Activa (Auto-Viewport)', points.length, currentHeatmapLayer);
+        updateHeatmapScaleLegend(currentHeatmapLayer, null, points);
+      }
+    }
+
+    // ============================================================
+</script>

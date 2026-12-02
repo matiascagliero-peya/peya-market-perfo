@@ -1,5 +1,7 @@
 <script>
-    (function() {
+
+    // ── INICIO DE MÓDULO: 1.2.1 StoreExplorer_core.html ──
+(function() {
       try {
         var c = document.getElementById('live-debug-content');
         if (c) {
@@ -2552,7 +2554,11 @@
     }
 
     // ============================================================
-    // INFOWINDOW MEJORADA & HOVER TOOLTIPS PARA WHS
+    // ── FIN DE MÓDULO: 1.2.1 StoreExplorer_core.html ──
+
+
+    // ── INICIO DE MÓDULO: 1.2.2 StoreExplorer_polygons.html ──
+// INFOWINDOW MEJORADA & HOVER TOOLTIPS PARA WHS
     // ============================================================
     currentDetailInfoWindow = currentDetailInfoWindow || null;
     hoverInfoWindow = hoverInfoWindow || null;
@@ -6473,7 +6479,11 @@
     }
 
     // ============================================================
-    // PARTICIÓN Y CUADRANTES DE ANILLOS CONCÉNTRICOS
+    // ── FIN DE MÓDULO: 1.2.2 StoreExplorer_polygons.html ──
+
+
+    // ── INICIO DE MÓDULO: 1.2.3 StoreExplorer_rings.html ──
+// PARTICIÓN Y CUADRANTES DE ANILLOS CONCÉNTRICOS
     // ============================================================
     var currentRingSectorPartition = '360'; // '360' | '4' | '8'
 
@@ -7340,7 +7350,11 @@
     }
 
     // ============================================================
-    // RECUADROS / CUADRÍCULAS DE ANÁLISIS DE COBERTURA & BIGQUERY
+    // ── FIN DE MÓDULO: 1.2.3 StoreExplorer_rings.html ──
+
+
+    // ── INICIO DE MÓDULO: 1.2.4 StoreExplorer_grid.html ──
+// RECUADROS / CUADRÍCULAS DE ANÁLISIS DE COBERTURA & BIGQUERY
     // Política de expiración a 30 días para datos cacheados (shapes 100% conservados)
     // ============================================================
     const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000; // 30 días exactos en ms
@@ -8482,7 +8496,11 @@
     }
 
     // ============================================================
-    // MAPA DE CALOR NATIVO DE GOOGLE MAPS (HeatmapLayer & VERIFICACIÓN EN VIVO)
+    // ── FIN DE MÓDULO: 1.2.4 StoreExplorer_grid.html ──
+
+
+    // ── INICIO DE MÓDULO: 1.2.5 StoreExplorer_heatmap.html ──
+// MAPA DE CALOR NATIVO DE GOOGLE MAPS (HeatmapLayer & VERIFICACIÓN EN VIVO)
     // ============================================================
     function getDynamicHeatmapRadius(zoom) {
       const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
@@ -10813,7 +10831,11 @@
     }
 
     // ============================================================
-    // SELECCIÓN LIBRE DE ZONA / SIMULACIÓN DE EXPANSIÓN
+    // ── FIN DE MÓDULO: 1.2.5 StoreExplorer_heatmap.html ──
+
+
+    // ── INICIO DE MÓDULO: 1.2.6 StoreExplorer_tools.html ──
+// SELECCIÓN LIBRE DE ZONA / SIMULACIÓN DE EXPANSIÓN
     // (CLICK-TO-POINT INTERACTIVO + BOTÓN BQ)
     // ============================================================
     let isCustomPolygonDrawing = false;
@@ -13814,4 +13836,6 @@
         }
       }
     }
-  </script>
+    // ── FIN DE MÓDULO: 1.2.6 StoreExplorer_tools.html ──
+
+</script>

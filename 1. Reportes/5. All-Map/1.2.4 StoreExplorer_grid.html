@@ -1,0 +1,1144 @@
+<script>
+    // RECUADROS / CUADRÍCULAS DE ANÁLISIS DE COBERTURA & BIGQUERY
+    // Política de expiración a 30 días para datos cacheados (shapes 100% conservados)
+    // ============================================================
+    const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000; // 30 días exactos en ms
+
+    isGridVisible = isGridVisible || false;
+    gridDivisionCount = gridDivisionCount || 32;
+    gridPolygons = gridPolygons || [];
+    gridUsersDataCache = gridUsersDataCache || new Map(); // key: `${whId}__${month}__${divisions}` -> { cellId: { total_users, plus_users } }
+    currentStoreGridCells = currentStoreGridCells || []; // celdas activas listas para BigQuery
+
+    function initGridUsersDataCache() {
+      try {
+        const stored = localStorage.getItem('mapster_grid_cache_v2');
+        const timestampsStr = localStorage.getItem('mapster_grid_cache_timestamps');
+        const timestamps = timestampsStr ? JSON.parse(timestampsStr) : {};
+        const now = Date.now();
+        let expiredCount = 0;
+
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          const validEntries = {};
+          const validTimestamps = {};
+
+          Object.entries(parsed).forEach(([k, v]) => {
+            const entryTs = timestamps[k] || 0;
+            // Si el registro de datos tiene más de 30 días, se purga para no mostrar data vieja
+            if (entryTs && (now - entryTs > THIRTY_DAYS_MS)) {
+              expiredCount++;
+            } else {
+              gridUsersDataCache.set(k, v);
+              validEntries[k] = v;
+              validTimestamps[k] = entryTs || now;
+            }
+          });
+
+          if (expiredCount > 0) {
+            localStorage.setItem('mapster_grid_cache_v2', JSON.stringify(validEntries));
+            localStorage.setItem('mapster_grid_cache_timestamps', JSON.stringify(validTimestamps));
+            window.logLiveDebug(`[Auto-Purge 30d] Se eliminaron ${expiredCount} cuadrículas con datos de más de 30 días.`, 'info');
+          }
+
+          window.logLiveDebug(`[Caché Cuadrantes] ${gridUsersDataCache.size} cuadrículas vigentes restauradas (TTL: 30d)`, 'info');
+        }
+      } catch(e) {
+        console.warn('Error leyendo caché de cuadrantes:', e);
+      }
+    }
+
+    function persistGridUsersDataCache() {
+      try {
+        const obj = {};
+        const timestampsStr = localStorage.getItem('mapster_grid_cache_timestamps');
+        const timestamps = timestampsStr ? JSON.parse(timestampsStr) : {};
+        const now = Date.now();
+
+        gridUsersDataCache.forEach((v, k) => {
+          obj[k] = v;
+          if (!timestamps[k]) {
+            timestamps[k] = now;
+          }
+        });
+        localStorage.setItem('mapster_grid_cache_v2', JSON.stringify(obj));
+        localStorage.setItem('mapster_grid_cache_timestamps', JSON.stringify(timestamps));
+        window.logLiveDebug(`[Caché Cuadrantes] ${gridUsersDataCache.size} cuadrículas guardadas en almacenamiento local persistente`, 'info');
+      } catch(e) {
+        console.warn('Error guardando caché de cuadrantes:', e);
+      }
+    }
+
+    function purgeAllDataOlderThan30Days() {
+      const now = Date.now();
+      try {
+        // 1. Purgar metadatos de zonas guardadas y puntos de heatmap en localStorage e IndexedDB
+        let metaIndex = [];
+        try {
+          metaIndex = JSON.parse(localStorage.getItem('allmap_saved_zones_metadata') || '[]');
+        } catch(e) {}
+
+        const freshMeta = [];
+        let purgedZones = 0;
+        metaIndex.forEach(zone => {
+          const age = now - (zone.timestamp || 0);
+          if (age > THIRTY_DAYS_MS) {
+            purgedZones++;
+            if (zone.storageKey) {
+              try { localStorage.removeItem(zone.storageKey); } catch(e) {}
+            }
+            if (zone.key && typeof idbDeleteHeatmapPoints === 'function') {
+              idbDeleteHeatmapPoints(zone.key);
+            }
+          } else {
+            freshMeta.push(zone);
+          }
+        });
+
+        if (purgedZones > 0) {
+          localStorage.setItem('allmap_saved_zones_metadata', JSON.stringify(freshMeta));
+          window.logLiveDebug(`[Auto-Purge 30d] Se eliminaron ${purgedZones} zonas guardadas con más de 30 días de antigüedad`, 'info');
+          if (typeof updateHeatmapMemoryStatusUI === 'function') updateHeatmapMemoryStatusUI();
+        }
+
+        // 2. Purgar caché de clima viejo
+        Object.keys(localStorage).forEach(key => {
+          if (key.startsWith('mapster_weather_')) {
+            const datePart = key.replace('mapster_weather_', '');
+            const wDate = new Date(datePart);
+            if (!isNaN(wDate.getTime()) && (now - wDate.getTime() > THIRTY_DAYS_MS)) {
+              localStorage.removeItem(key);
+            }
+          }
+        });
+
+        // 3. Regla inmutable: Los SHAPES (polígonos de almacenes y cobertura) no se tocan jamás para que el mapa conserve su geometría
+        window.logLiveDebug('[Auto-Purge 30d] Verificación de expiración completada: shapes de almacenes 100% preservados.', 'info');
+      } catch(err) {
+        console.warn('Error en purgeAllDataOlderThan30Days:', err);
+      }
+    }
+
+    function toggleGridVisibility(visible) {
+      if (visible !== undefined) {
+        isGridVisible = visible;
+      } else {
+        const toggle = document.getElementById('grid-toggle');
+        isGridVisible = !toggle.checked;
+        toggle.checked = isGridVisible;
+      }
+
+      const toggle = document.getElementById('grid-toggle');
+      if (toggle) toggle.checked = isGridVisible;
+
+      // MUTUA EXCLUSIVIDAD: Si se activan cuadrantes, apagar anillos de inmediato
+      if (isGridVisible && isRingsVisible) {
+        isRingsVisible = false;
+        const rToggle = document.getElementById('rings-toggle');
+        if (rToggle) rToggle.checked = false;
+        ringCircles.forEach(c => {
+          c.setMap(null);
+          google.maps.event.clearInstanceListeners(c);
+        });
+        ringCircles = [];
+        activePolygonsMap.forEach(e => {
+          if (e && e.polygon) e.polygon.setOptions({ fillOpacity: 0.28 });
+        });
+      }
+
+      const row = document.getElementById('grid-divisions-row');
+      if (row) row.style.display = isGridVisible ? 'flex' : 'none';
+
+      // Sincronizar select y label al abrir para que siempre refleje 32x32 por defecto
+      const gSel = document.getElementById('grid-divisions-select');
+      if (gSel) {
+        if (!gSel.value || gSel.value === 'manzanas' || gSel.value === '8') {
+          gSel.value = '32';
+          gridDivisionCount = 32;
+        }
+      }
+      const gLbl = document.getElementById('grid-divisions-label');
+      if (gLbl) {
+        gLbl.textContent = (gridDivisionCount === 'manzanas')
+          ? 'Manzanas ~100m'
+          : `${gridDivisionCount}×${gridDivisionCount} (${gridDivisionCount * gridDivisionCount})`;
+      }
+
+      // Si se activa modo manzanas urbanas y el mapa está lejos, acercar a nivel de calle
+      const isManzanas = (gridDivisionCount === 'manzanas');
+      if (isGridVisible && isManzanas && map && map.getZoom() < 15) {
+        map.setZoom(15);
+      }
+
+      drawGridOnMap();
+      showToast(isGridVisible ? (isManzanas ? 'Manzanas Urbanas activadas (~100m)' : `Recuadros activados (${gridDivisionCount}×${gridDivisionCount})`) : 'Recuadros desactivados', 'info');
+    }
+
+    function changeGridDivisions(count) {
+      if (count === 'manzanas') {
+        gridDivisionCount = 'manzanas';
+      } else {
+        gridDivisionCount = parseInt(count, 10) || 32;
+      }
+      const label = document.getElementById('grid-divisions-label');
+      if (label) {
+        label.textContent = (gridDivisionCount === 'manzanas')
+          ? 'Manzanas ~100m'
+          : `${gridDivisionCount}×${gridDivisionCount} (${gridDivisionCount * gridDivisionCount})`;
+      }
+
+      // Asegurar que la cuadrícula esté visible al cambiar la división
+      isGridVisible = true;
+      const gridToggle = document.getElementById('grid-toggle');
+      if (gridToggle) gridToggle.checked = true;
+      const row = document.getElementById('grid-divisions-row');
+      if (row) row.style.display = 'flex';
+
+      // Si es modo manzanas urbanas y el zoom está lejos, acercar automáticamente a nivel de calle
+      if (gridDivisionCount === 'manzanas' && map && map.getZoom() < 15) {
+        map.setZoom(15);
+      }
+
+      // Dibujar inmediatamente la cuadrícula
+      drawGridOnMap();
+
+      if (gridDivisionCount === 'manzanas') {
+        showToast('Modo Manzana a Manzana (~100m): Proyectado a nivel calle', 'info');
+      } else {
+        showToast(`Cuadrícula ${gridDivisionCount}×${gridDivisionCount}: Proyectada en el mapa`, 'info');
+      }
+    }
+
+    var gridCellPolygons = [];
+    var gridNumberMarkers = [];
+
+    function clearGridPolygons() {
+      gridPolygons.forEach(p => {
+        if (p) {
+          p.setMap(null);
+          google.maps.event.clearInstanceListeners(p);
+        }
+      });
+      gridPolygons = [];
+      gridCellPolygons = [];
+      gridNumberMarkers = [];
+      hideFloatingHoverCard();
+    }
+
+    // ============================================================
+    // TOOLTIP FLOTANTE ULTRA-RÁPIDO PEGADO AL CURSOR (SIEMPRE VISIBLE)
+    // ============================================================
+    let lastMouseClientX = window.innerWidth / 2;
+    let lastMouseClientY = window.innerHeight / 2;
+
+    window.addEventListener('mousemove', function(e) {
+      if (e && e.clientX !== undefined) {
+        lastMouseClientX = e.clientX;
+        lastMouseClientY = e.clientY;
+        const card = document.getElementById('map-floating-hover-card');
+        if (card && card.style.display === 'block') {
+          const mapDiv = document.getElementById('main-map');
+          if (mapDiv) {
+            const rect = mapDiv.getBoundingClientRect();
+            if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+              hideFloatingHoverCard();
+              return;
+            }
+          }
+          positionFloatingHoverCard(lastMouseClientX, lastMouseClientY);
+        }
+      }
+    }, { passive: true });
+
+    var cachedCardW = 280;
+    var cachedCardH = 140;
+    var hoverCardRafId = null;
+
+    function requestPositionHoverCard(clientX, clientY) {
+      lastMouseClientX = clientX;
+      lastMouseClientY = clientY;
+      if (!hoverCardRafId) {
+        hoverCardRafId = requestAnimationFrame(() => {
+          hoverCardRafId = null;
+          positionFloatingHoverCard(lastMouseClientX, lastMouseClientY);
+        });
+      }
+    }
+
+    function showFloatingHoverCard(htmlContent, clientX = null, clientY = null) {
+      const card = document.getElementById('map-floating-hover-card');
+      if (!card) return;
+
+      card.innerHTML = htmlContent;
+      card.style.display = 'block';
+
+      // Cachear dimensiones sin forzar reflow continuo
+      cachedCardW = card.offsetWidth || 280;
+      cachedCardH = card.offsetHeight || 140;
+
+      const x = (clientX !== null && clientX !== undefined && clientX > 0) ? clientX : lastMouseClientX;
+      const y = (clientY !== null && clientY !== undefined && clientY > 0) ? clientY : lastMouseClientY;
+      requestPositionHoverCard(x, y);
+
+      if (hoverInfoWindow) {
+        hoverInfoWindow.close();
+      }
+    }
+
+    function positionFloatingHoverCard(clientX, clientY) {
+      const card = document.getElementById('map-floating-hover-card');
+      if (!card || card.style.display === 'none') return;
+
+      // Compensar la escala de zoom activa de la interfaz (body zoom: 0.82 / 0.90 / 1.0)
+      let zoomFactor = 1.0;
+      try {
+        const bZoom = parseFloat(document.body.style.zoom);
+        if (bZoom && bZoom > 0.1 && bZoom < 3.0) {
+          zoomFactor = bZoom;
+        }
+      } catch(e) {}
+
+      // Convertir las coordenadas reales del viewport de pantalla al espacio relativo del body escalado
+      const scaledX = clientX / zoomFactor;
+      const scaledY = clientY / zoomFactor;
+      const screenW = window.innerWidth / zoomFactor;
+      const screenH = window.innerHeight / zoomFactor;
+
+      const cardW = cachedCardW || 280;
+      const cardH = cachedCardH || 140;
+      const pad = 10;
+
+      // 1. Horizontal: Centrado en el cursor con clamp estricto para que NUNCA se corte
+      let left = scaledX - (cardW / 2);
+      if (left < pad) left = pad;
+      if (left + cardW > screenW - pad) {
+        left = screenW - cardW - pad;
+      }
+
+      // 2. Vertical: SIEMPRE ARRIBA DEL MOUSE (MANDATO ESTRICTO: NUNCA ABAJO)
+      let top = scaledY - cardH - (10 / zoomFactor);
+      if (top < pad) {
+        top = pad; // Si llega al techo de la pantalla, se apoya en el borde superior sin jamás descender debajo del mouse
+      }
+
+      card.style.left = `${left.toFixed(1)}px`;
+      card.style.top = `${top.toFixed(1)}px`;
+    }
+
+    function hideFloatingHoverCard() {
+      lastHoveredSectorKey = null;
+      lastHoveredWarehouseId = null;
+      if (hoverCardRafId) {
+        cancelAnimationFrame(hoverCardRafId);
+        hoverCardRafId = null;
+      }
+      const card = document.getElementById('map-floating-hover-card');
+      if (card) {
+        card.style.display = 'none';
+        card.innerHTML = '';
+      }
+      if (hoverInfoWindow) {
+        hoverInfoWindow.close();
+      }
+    }
+
+    var isGridNumbersHidden = false;
+
+    function toggleGridNumbersVisibility(hideNumbers) {
+      isGridNumbersHidden = Boolean(hideNumbers);
+      gridNumberMarkers.forEach(m => {
+        if (m) {
+          if (isGridNumbersHidden) {
+            m.setVisible(false);
+          }
+        }
+      });
+      if (!isGridNumbersHidden) {
+        updateGridLevelOfDetail();
+      }
+      showToast(isGridNumbersHidden ? 'Números ocultos: solo mapa de calor de cuadrantes' : 'Números de cuadrantes visibles', 'info');
+    }
+
+    function updateGridLevelOfDetail(zoom = null) {
+      if (!isGridVisible || gridPolygons.length === 0) return;
+      const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
+
+      const isMicroCuadra = (gridDivisionCount === 'manzanas' || parseInt(gridDivisionCount, 10) >= 32);
+
+      // 1. Visibilidad de los números de usuarios:
+      // Si el checkbox de ocultar números está marcado, no mostrar números.
+      // Si está desmarcado, mostrarlos SIEMPRE (desde zoom >= 8 para ciudades completas)
+      const showNumbers = isGridNumbersHidden ? false : (z >= 8);
+
+      gridNumberMarkers.forEach(m => {
+        if (m) {
+          m.setVisible(showNumbers);
+        }
+      });
+
+      // 2. Grosor y opacidad del trazo:
+      // Al alejarse en micro-cuadras (z <= 14), QUITAR EL BORDE (strokeWeight: 0)
+      // para que se aprecie una superficie suave y no una malla negra horrible saturada
+      let strokeW = 1.0;
+      let strokeOp = 0.80;
+
+      if (isMicroCuadra) {
+        if (z >= 16) {
+          strokeW = 0.75;
+          strokeOp = 0.75;
+        } else if (z === 15) {
+          strokeW = 0.40;
+          strokeOp = 0.40;
+        } else {
+          // De lejos: CERO borde para que no se vea feo ni empastado
+          strokeW = 0;
+          strokeOp = 0;
+        }
+      } else {
+        if (z >= 16) {
+          strokeW = 1.4;
+          strokeOp = 0.90;
+        } else if (z === 15) {
+          strokeW = 1.1;
+          strokeOp = 0.85;
+        } else if (z === 14) {
+          strokeW = 0.80;
+          strokeOp = 0.70;
+        } else if (z === 13) {
+          strokeW = 0.40;
+          strokeOp = 0.35;
+        } else {
+          strokeW = 0;
+          strokeOp = 0;
+        }
+      }
+
+      gridCellPolygons.forEach(p => {
+        if (p) {
+          p.setOptions({
+            strokeWeight: strokeW,
+            strokeOpacity: strokeOp
+          });
+        }
+      });
+    }
+
+    function getGridNumberMarkerSymbol(text, strokeCol = '#06b6d4') {
+      const str = String(text);
+      const halfW = Math.max(13, Math.round(str.length * 3.8 + 5));
+      const halfH = 8;
+      const r = 3.5;
+      const path = `M ${-halfW + r},${-halfH} L ${halfW - r},${-halfH} Q ${halfW},${-halfH} ${halfW},${-halfH + r} L ${halfW},${halfH - r} Q ${halfW},${halfH} ${halfW - r},${halfH} L ${-halfW + r},${halfH} Q ${-halfW},${halfH} ${-halfW},${halfH - r} L ${-halfW},${-halfH + r} Q ${-halfW},${-halfH} ${-halfW + r},${-halfH} Z`;
+      return {
+        path: path,
+        fillColor: '#0f172a',
+        fillOpacity: 0.90,
+        strokeColor: strokeCol || '#06b6d4',
+        strokeWeight: 1.2,
+        scale: 1.0,
+        anchor: new google.maps.Point(0, 0)
+      };
+    }
+
+    function createGridNumberBadgeIcon(text, strokeCol = '#06b6d4') {
+      return getGridNumberMarkerSymbol(text, strokeCol);
+    }
+
+    function generateBaselineGridFromStoreHistory(w, flatCoords, N, minLat, maxLat, minLng, maxLng) {
+      // MANDATO ESTRICTO: CERO DATOS INVENTADOS
+      // Si el cuadrante no ha sido calculado en BigQuery, no inventar cifras artificiales ni ondas sinusoidales
+      return null;
+    }
+
+    function drawGridOnMap() {
+      clearGridPolygons();
+      currentStoreGridCells = [];
+      if (!isGridVisible || !map) return;
+
+      const currentMonth = document.getElementById('filter-month').value || (allAvailableMonths[0] && (allAvailableMonths[0].month_date || allAvailableMonths[0])) || '2026-09-01';
+
+      selectedWarehouseIds.forEach(whId => {
+        const normId = String(whId).trim();
+        const mapKey = `${normId}__${currentMonth}`;
+        const entry = multiDatePolygonsMap.get(mapKey) || activePolygonsMap.get(normId);
+        if (!entry || !entry.coords) return;
+
+        // Aplanar coordenadas en caso de que sea un MultiPolygon con múltiples anillos
+        let flatCoords = [];
+        const rawCoords = entry.coords;
+        if (Array.isArray(rawCoords)) {
+          if (rawCoords.length > 0 && Array.isArray(rawCoords[0])) {
+            rawCoords.forEach(ring => {
+              if (Array.isArray(ring)) {
+                ring.forEach(pt => {
+                  if (pt && !isNaN(pt.lat) && !isNaN(pt.lng)) flatCoords.push(pt);
+                });
+              }
+            });
+          } else {
+            flatCoords = rawCoords.filter(pt => pt && !isNaN(pt.lat) && !isNaN(pt.lng));
+          }
+        }
+        if (flatCoords.length < 3) return;
+
+        let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+        flatCoords.forEach(pt => {
+          if (pt.lat < minLat) minLat = pt.lat;
+          if (pt.lat > maxLat) maxLat = pt.lat;
+          if (pt.lng < minLng) minLng = pt.lng;
+          if (pt.lng > maxLng) maxLng = pt.lng;
+        });
+
+        const whsObj = allWarehouses.find(w => String(w.warehouse_id).trim() === normId) || {};
+
+        const isManzanasMode = (gridDivisionCount === 'manzanas');
+        let stepLat, stepLng, totalRows, totalCols;
+
+        const centerLat = (minLat + maxLat) / 2;
+        const cosLat = Math.cos(centerLat * Math.PI / 180);
+
+        if (isManzanasMode) {
+          // Manzana urbana estándar en Latinoamérica: 100m × 100m
+          stepLat = 100 / 111139; // ~0.0008997°
+          stepLng = 100 / (111320 * Math.max(0.1, Math.abs(cosLat))); // ~0.00108°
+          totalRows = Math.ceil((maxLat - minLat) / stepLat);
+          totalCols = Math.ceil((maxLng - minLng) / stepLng);
+        } else {
+          const N = parseInt(gridDivisionCount, 10) || 32;
+          totalRows = N;
+          totalCols = N;
+          stepLat = (maxLat - minLat) / N;
+          stepLng = (maxLng - minLng) / N;
+        }
+
+        const cacheKey = `${normId}__${currentMonth}__${gridDivisionCount}`;
+        const storeCacheKey = cacheKey;
+        // Solo datos reales provenientes del censo de BigQuery (CERO DATOS INVENTADOS)
+        let usersMap = gridUsersDataCache.get(cacheKey) || null;
+
+        // Escala de calor basada estrictamente en PLATFORM MAUS (densidad total de usuarios de la app en la celda)
+        let maxPlatformUsers = 0;
+        if (usersMap) {
+          Object.values(usersMap).forEach(u => {
+            if (u) {
+              const pu = Number(u.peya_users || u.platform_users || u.total_users || 0);
+              if (pu > maxPlatformUsers) maxPlatformUsers = pu;
+            }
+          });
+        }
+
+        // Obtener el feature de cobertura para recortar los cuadrantes estrictamente dentro del shape
+        let coverageFeature = null;
+        const pData = CLIENT_MEMORY_CACHE.polygons.get(mapKey);
+        if (pData && pData.geojson && typeof turf !== 'undefined') {
+          try {
+            if (pData.geojson.type === 'Polygon' || pData.geojson.type === 'MultiPolygon') {
+              coverageFeature = turf.cleanCoords(turf.feature(pData.geojson));
+            }
+          } catch (err) {}
+        }
+
+        if (!coverageFeature && flatCoords.length >= 3 && typeof turf !== 'undefined') {
+          try {
+            const ringCoords = flatCoords.map(pt => [pt.lng, pt.lat]);
+            if (ringCoords[0][0] !== ringCoords[ringCoords.length - 1][0] || ringCoords[0][1] !== ringCoords[ringCoords.length - 1][1]) {
+              ringCoords.push(ringCoords[0]);
+            }
+            coverageFeature = turf.polygon([ringCoords]);
+          } catch(err) {}
+        }
+
+        // Optimización de Viewport para Manzanas (100m):
+        // En modo manzanas urbanas, renderizar únicamente las manzanas dentro de la vista visible del mapa (+15% margen)
+        let startRow = 0, endRow = totalRows;
+        let startCol = 0, endCol = totalCols;
+
+        if (isManzanasMode && map) {
+          const vpBounds = map.getBounds();
+          if (vpBounds) {
+            const ne = vpBounds.getNorthEast();
+            const sw = vpBounds.getSouthWest();
+            const latPad = (ne.lat() - sw.lat()) * 0.15;
+            const lngPad = (ne.lng() - sw.lng()) * 0.15;
+            const vpMinLat = sw.lat() - latPad;
+            const vpMaxLat = ne.lat() + latPad;
+            const vpMinLng = sw.lng() - lngPad;
+            const vpMaxLng = ne.lng() + lngPad;
+
+            startRow = Math.max(0, Math.floor((vpMinLat - minLat) / stepLat));
+            endRow = Math.min(totalRows, Math.ceil((vpMaxLat - minLat) / stepLat));
+            startCol = Math.max(0, Math.floor((vpMinLng - minLng) / stepLng));
+            endCol = Math.min(totalCols, Math.ceil((vpMaxLng - minLng) / stepLng));
+          }
+        }
+
+        for (let r = startRow; r < endRow; r++) {
+          for (let c = startCol; c < endCol; c++) {
+            const sLat = minLat + r * stepLat;
+            const nLat = Math.min(maxLat, minLat + (r + 1) * stepLat);
+            const wLng = minLng + c * stepLng;
+            const eLng = Math.min(maxLng, minLng + (c + 1) * stepLng);
+
+            // Centro del cuadrante en scope global de la celda
+            var cLat = (sLat + nLat) / 2;
+            var cLng = (wLng + eLng) / 2;
+            var centerPt = new google.maps.LatLng(cLat, cLng);
+
+            const cellPath = [
+              { lat: sLat, lng: wLng },
+              { lat: nLat, lng: wLng },
+              { lat: nLat, lng: eLng },
+              { lat: sLat, lng: eLng }
+            ];
+
+            // ── COMPROBACIÓN ULTRA-RÁPIDA POR RAY-CASTING ──
+            let isInside = false;
+
+            for (let i = 0, j = flatCoords.length - 1; i < flatCoords.length; j = i++) {
+              const xi = flatCoords[i].lng, yi = flatCoords[i].lat;
+              const xj = flatCoords[j].lng, yj = flatCoords[j].lat;
+              const intersect = ((yi > cLat) !== (yj > cLat)) && (cLng < (xj - xi) * (cLat - yi) / (yj - yi) + xi);
+              if (intersect) isInside = !isInside;
+            }
+
+            // MANDATO ESTRICTO: Limitar los recuadros HASTA la línea que termina el shape (nada afuera)
+            if (!isInside) {
+              continue;
+            }
+
+            const clippedPath = cellPath;
+            const clippedGeoJson = null;
+
+            const cellCode = `R${r + 1}C${c + 1}`;
+            const cellId = cellCode;
+            const cellUniqueId = `${normId}__${cellCode}`;
+            currentStoreGridCells.push({
+              id: cellUniqueId,
+              cellCode: cellCode,
+              whId: normId,
+              minLat: sLat,
+              maxLat: nLat,
+              minLng: wLng,
+              maxLng: eLng,
+              geojson: clippedGeoJson
+            });
+
+            const cellUserData = usersMap ? (usersMap[cellUniqueId] || usersMap[cellCode]) : null;
+            const hasUserData = Boolean(cellUserData && (cellUserData.peya_users !== undefined || cellUserData.total_users !== undefined));
+            const platformUsers = hasUserData ? Number(cellUserData.peya_users || cellUserData.platform_users || cellUserData.total_users || 0) : 0;
+            const dmartUsers = hasUserData ? Number(cellUserData.dmart_users || 0) : 0;
+            const plusUsers = hasUserData ? Number(cellUserData.plus_users || 0) : 0;
+
+            // Colorimetría de Cuadrantes basada estrictamente en PLATFORM MAUS (usuarios totales de la app en la celda)
+            let strokeCol = '#06b6d4';
+            let fillCol = '#06b6d4';
+            let baseFillOpacity = 0.08;
+
+            if (hasUserData) {
+              const ratio = maxPlatformUsers > 0 ? (platformUsers / maxPlatformUsers) : 0;
+              if (platformUsers === 0) {
+                strokeCol = '#94a3b8';
+                fillCol = '#94a3b8';
+                baseFillOpacity = 0.06;
+              } else if (ratio < 0.25) {
+                strokeCol = '#0284c7';
+                fillCol = '#0284c7';
+                baseFillOpacity = 0.22;
+              } else if (ratio < 0.50) {
+                strokeCol = '#10b981';
+                fillCol = '#10b981';
+                baseFillOpacity = 0.35;
+              } else if (ratio < 0.75) {
+                strokeCol = '#f59e0b';
+                fillCol = '#f59e0b';
+                baseFillOpacity = 0.48;
+              } else {
+                strokeCol = '#ea044e';
+                fillCol = '#ea044e';
+                baseFillOpacity = 0.64;
+              }
+            }
+
+            const cellPoly = new google.maps.Polygon({
+              paths: clippedPath,
+              strokeColor: strokeCol,
+              strokeWeight: hasUserData ? 1.5 : 1.2,
+              strokeOpacity: 0.90,
+              fillColor: fillCol,
+              fillOpacity: baseFillOpacity,
+              map: map,
+              zIndex: 80,
+              clickable: true
+            });
+
+            // Número de Platform Users: mostrar en todas las celdas con usuarios
+            if (platformUsers >= 1) {
+              const formatCompactUserNumber = (num) => {
+                const n = Number(num) || 0;
+                if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+                return String(n);
+              };
+              const badgeLabel = formatCompactUserNumber(platformUsers);
+              const centerNumberMarker = new google.maps.Marker({
+                position: centerPt,
+                map: map,
+                icon: getGridNumberMarkerSymbol(badgeLabel, strokeCol),
+                label: {
+                  text: badgeLabel,
+                  color: '#ffffff',
+                  fontSize: '9.5px',
+                  fontWeight: '800',
+                  fontFamily: "'JetBrains Mono', monospace, sans-serif"
+                },
+                clickable: false, // Deja pasar el mouse hacia el polígono para que el hover funcione siempre
+                zIndex: 9999,
+                visible: !isGridNumbersHidden
+              });
+              gridPolygons.push(centerNumberMarker);
+              gridNumberMarkers.push(centerNumberMarker);
+            }
+
+            const approxWidthKm = isManzanasMode ? 0.10 : (eLng - wLng) * 111.32 * Math.cos(sLat * Math.PI / 180);
+            const approxHeightKm = isManzanasMode ? 0.10 : (nLat - sLat) * 110.57;
+            const approxAreaKm2 = isManzanasMode ? '0.01' : (approxWidthKm * approxHeightKm).toFixed(2);
+
+            function renderGridCellPopup(e) {
+              const freshCache = gridUsersDataCache.get(storeCacheKey) || {};
+              const d = freshCache[cellUniqueId] || freshCache[cellCode] || cellUserData || null;
+              const hasData = Boolean(d && (d.peya_users !== undefined || d.total_users !== undefined));
+
+              const peyaU = hasData ? Number(d.peya_users || d.platform_users || d.total_users || 0).toLocaleString('es-AR') : '—';
+              const dmartU = hasData ? Number(d.dmart_users || 0).toLocaleString('es-AR') : '—';
+              const ords = hasData ? Number(d.total_orders || d.orders || 0).toLocaleString('es-AR') : '—';
+              const pen = hasData ? (d.penetration_pct || (Number(d.peya_users || 0) > 0 ? ((Number(d.dmart_users || 0) / Number(d.peya_users || 0)) * 100).toFixed(1) : '0.0')) + '%' : '—';
+
+              let afv = '—';
+              if (hasData && d.afv && d.afv !== '—' && !isNaN(Number(d.afv)) && Number(d.afv) > 0) {
+                afv = `$ ${Number(d.afv).toFixed(1)}`;
+              } else if (hasData && Number(d.total_orders || 0) > 0 && d.total_gmv && !isNaN(Number(d.total_gmv))) {
+                afv = `$ ${(Number(d.total_gmv) / Number(d.total_orders)).toFixed(1)}`;
+              }
+
+              let dt = '—';
+              if (hasData && d.avg_dt && d.avg_dt !== '—' && !isNaN(Number(d.avg_dt)) && Number(d.avg_dt) > 0) {
+                dt = `${Number(d.avg_dt).toFixed(1)} min`;
+              }
+
+              const statusTag = hasData 
+                ? `<span style="font-size:7.5px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Censo BQ Exacto</span>`
+                : `<span style="font-size:7.5px; font-weight:800; color:#0284c7; background:rgba(2,132,199,0.12); border:1px solid rgba(2,132,199,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Pendiente de Cálculo (BQ)</span>`;
+
+              const currentTheme = getAppCurrentTheme();
+              const isDark = (currentTheme === 'dark');
+              const cardBg = isDark ? '#0f172a' : '#ffffff';
+              const cardTitleCol = isDark ? '#f8fafc' : '#0f172a';
+              const cardMutedCol = isDark ? '#94a3b8' : '#64748b';
+              const cardBorderCol = isDark ? 'rgba(255,255,255,0.18)' : strokeCol;
+
+              const cellTitle = isManzanasMode 
+                ? `Manzana Urbana ${cellCode} (~100m)`
+                : `Cuadrante ${cellCode}`;
+              const areaLabel = isManzanasMode
+                ? `1 Manzana Urbana (~100m × 100m • 0.01 km²)`
+                : `Área: ~${approxAreaKm2} km² (${approxWidthKm.toFixed(2)} × ${approxHeightKm.toFixed(2)} km)`;
+
+              const metricsHtml = `
+                <div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.08); display:grid; grid-template-columns:1fr 1fr; gap:5px 10px;">
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Platform MAUs</div>
+                    <div style="font-weight:800; font-size:12.5px; color:${cardTitleCol}; font-family:'JetBrains Mono',monospace;">${peyaU}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Dmart MAUs</div>
+                    <div style="font-weight:800; font-size:12.5px; color:#ea044e; font-family:'JetBrains Mono',monospace;">${dmartU}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Penetración %</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#10b981; font-family:'JetBrains Mono',monospace;">${pen}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Pedidos / Mes</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#6366f1; font-family:'JetBrains Mono',monospace;">${ords}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">AFV ($)</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#d97706; font-family:'JetBrains Mono',monospace;">${afv}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Avg DT (min)</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#0284c7; font-family:'JetBrains Mono',monospace;">${dt}</div>
+                  </div>
+                </div>
+              `;
+
+              const cardHtml = `
+                <div style="pointer-events:none; font-family:'Outfit',sans-serif; padding:10px 14px; width:260px; font-size:11px; background:${cardBg}; border-radius:8px; border:2px solid ${cardBorderCol}; box-shadow:0 12px 32px rgba(0,0,0,0.55);">
+                  <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;">
+                    <span style="color:${strokeCol}; font-size:9.5px; text-transform:uppercase; font-weight:800;">${cellTitle}</span>
+                    ${statusTag}
+                  </div>
+                  <div style="font-weight:800; font-size:13px; color:${cardTitleCol}; margin-bottom:1px;">${whsObj.warehouse_name || 'Almacén'}</div>
+                  <div style="font-size:9.5px; color:${cardMutedCol}; font-family:'JetBrains Mono',monospace;">${areaLabel}</div>
+                  ${metricsHtml}
+                </div>
+              `;
+
+              const clientX = (e && e.domEvent && e.domEvent.clientX) ? e.domEvent.clientX : lastMouseClientX;
+              const clientY = (e && e.domEvent && e.domEvent.clientY) ? e.domEvent.clientY : lastMouseClientY;
+
+              if (typeof showFloatingHoverCard === 'function') {
+                showFloatingHoverCard(cardHtml, clientX, clientY);
+              }
+            }
+
+            cellPoly.addListener('mouseover', function(e) {
+              this.setOptions({
+                fillOpacity: Math.min(0.75, baseFillOpacity + 0.25),
+                strokeWeight: isManzanasMode ? 2.0 : 2.4,
+                strokeColor: '#ffffff'
+              });
+              renderGridCellPopup(e);
+            });
+
+            cellPoly.addListener('click', function(e) {
+              renderGridCellPopup(e);
+            });
+
+            cellPoly.addListener('mousemove', function(e) {
+              const x = (e && e.domEvent && e.domEvent.clientX) ? e.domEvent.clientX : lastMouseClientX;
+              const y = (e && e.domEvent && e.domEvent.clientY) ? e.domEvent.clientY : lastMouseClientY;
+              if (typeof positionFloatingHoverCard === 'function') {
+                positionFloatingHoverCard(x, y);
+              }
+            });
+
+            cellPoly.addListener('mouseout', function() {
+              this.setOptions({
+                fillOpacity: baseFillOpacity,
+                strokeWeight: isManzanasMode ? 0.8 : (hasUserData ? 1.4 : 1.2),
+                strokeColor: strokeCol
+              });
+              if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
+              if (hoverInfoWindow) hoverInfoWindow.close();
+            });
+
+              gridPolygons.push(cellPoly);
+              gridCellPolygons.push(cellPoly);
+          }
+        }
+      });
+
+      // ── AJUSTE DE NIVEL DE DETALLE ADAPTATIVO POR DISTANCIA (ZOOM) ──
+      if (typeof updateGridLevelOfDetail === 'function') {
+        updateGridLevelOfDetail(map ? map.getZoom() : 14);
+      }
+    }
+
+    // ── GESTIÓN DE CONSULTA ON-DEMAND A BIGQUERY CON CONFIRMACIÓN PREVIA ──
+    function confirmAndCalculateGridUsers() {
+      if (selectedWarehouseIds.size === 0) {
+        showToast('Seleccioná al menos un almacén en la lista para calcular sus cuadrantes.', 'warning');
+        return;
+      }
+
+      const currentMonth = document.getElementById('filter-month').value || '2026-09-01';
+      const monthObj = allAvailableMonths.find(m => (m.month_date || m) === currentMonth);
+      const monthLabel = monthObj ? (monthObj.month_label || monthObj.month_date || currentMonth) : currentMonth;
+
+      const selectedIds = Array.from(selectedWarehouseIds);
+      const alreadyCalculatedIds = [];
+      const pendingToCalculateIds = [];
+
+      selectedIds.forEach(id => {
+        const cacheKey = `${id}__${currentMonth}__${gridDivisionCount}`;
+        if (gridUsersDataCache.has(cacheKey)) {
+          alreadyCalculatedIds.push(id);
+        } else {
+          pendingToCalculateIds.push(id);
+        }
+      });
+
+      // Si TODAS las tiendas seleccionadas ya están calculadas para este mes:
+      // Abrir modal explicativo y dar la opción explícita de FORZAR el recálculo fresco
+      if (pendingToCalculateIds.length === 0) {
+        const storeNames = selectedIds.map(id => {
+          const w = allWarehouses.find(item => String(item.warehouse_id).trim() === id);
+          return w ? w.warehouse_name : id;
+        }).join(', ');
+
+        const modal = document.getElementById('bq-confirm-modal');
+        const storeNameEl = document.getElementById('bq-modal-store-name');
+        const monthNameEl = document.getElementById('bq-modal-month-name');
+        const cellsCountEl = document.getElementById('bq-modal-cells-count');
+        const bytesEstimateEl = document.getElementById('bq-modal-bytes-estimate');
+        const slotsEstimateEl = document.getElementById('bq-modal-slots-estimate');
+        const confirmBtn = document.getElementById('btn-modal-confirm-bq');
+        const infoDescEl = document.getElementById('bq-modal-desc-text');
+
+        if (storeNameEl) storeNameEl.textContent = storeNames;
+        if (monthNameEl) monthNameEl.textContent = monthLabel;
+        if (cellsCountEl) cellsCountEl.innerHTML = `<span style="color:#10b981; font-weight:800;">${gridDivisionCount}×${gridDivisionCount} (${gridDivisionCount * gridDivisionCount} celdas) — Ya calculados</span>`;
+        if (bytesEstimateEl) bytesEstimateEl.innerHTML = `<span style="color:#10b981; font-weight:800;">0 MB (Cargados en memoria)</span>`;
+        if (slotsEstimateEl) slotsEstimateEl.innerHTML = `<span style="color:#10b981; font-weight:800;">0 Slots (0 ms)</span>`;
+
+        if (infoDescEl) {
+          infoDescEl.innerHTML = `
+            <div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); border-radius:6px; padding:8px 10px; margin-bottom:8px;">
+              <div style="font-weight:800; color:#10b981; margin-bottom:3px; font-size:12px;">✓ Cuadrantes ya calculados en memoria</div>
+              <div style="font-size:11.5px; color:var(--text-sheet-body); line-height:1.4;">Los usuarios de esta cuadrícula ya fueron censados en BigQuery para <b>${monthLabel}</b> (0 MB consumidos). Podés seguir visualizando estos datos o forzar una actualización fresca desde BigQuery.</div>
+            </div>
+          `;
+        }
+
+        if (confirmBtn) {
+          confirmBtn.textContent = 'Forzar Recálculo en BigQuery';
+          confirmBtn.style.background = '#ea044e';
+          confirmBtn.onclick = function() {
+            executeGridUsersBigQuery(true);
+          };
+        }
+
+        if (modal) modal.style.display = 'flex';
+        drawGridOnMap();
+        return;
+      }
+
+      // Filtrar únicamente los cuadrantes de las tiendas pendientes
+      const pendingCells = currentStoreGridCells.filter(c => pendingToCalculateIds.includes(c.whId));
+      if (!pendingCells || pendingCells.length === 0) {
+        showToast('No se generaron cuadrantes nuevos para calcular. Asegurate de que los recuadros estén visibles en el mapa.', 'warning');
+        return;
+      }
+
+      const pendingStores = pendingToCalculateIds.map(id => allWarehouses.find(w => String(w.warehouse_id).trim() === id) || { warehouse_id: id, warehouse_name: id });
+      const cachedStores = alreadyCalculatedIds.map(id => allWarehouses.find(w => String(w.warehouse_id).trim() === id) || { warehouse_id: id, warehouse_name: id });
+
+      let storeText = pendingStores.map(w => w.warehouse_name).join(', ');
+      if (cachedStores.length > 0) {
+        storeText += ` <span style="font-size:10px; color:#10b981; font-weight:600;">(${cachedStores.map(w => w.warehouse_name).join(', ')} ya en caché, no se recalculará)</span>`;
+      }
+
+      document.getElementById('bq-modal-store-name').innerHTML = storeText;
+      document.getElementById('bq-modal-month-name').textContent = monthLabel;
+      document.getElementById('bq-modal-cells-count').textContent = `${pendingCells.length} cuadrantes pendientes (${gridDivisionCount}×${gridDivisionCount})`;
+
+      const estEl = document.getElementById('bq-modal-bytes-estimate');
+      if (estEl) estEl.textContent = 'Calculando medición BQ...';
+
+      const infoDescEl = document.getElementById('bq-modal-desc-text');
+      if (infoDescEl) {
+        infoDescEl.innerHTML = `Se ejecutará una consulta directa en BigQuery contra la tabla <code>qc_coverage_customer_location</code> para geolocalizar y cuantificar los usuarios únicos dentro de cada recuadro.`;
+      }
+
+      const confirmBtn = document.getElementById('btn-modal-confirm-bq');
+      if (confirmBtn) {
+        confirmBtn.textContent = 'Confirmar y Calcular';
+        confirmBtn.style.background = '#0284c7';
+        confirmBtn.onclick = function() {
+          executeGridUsersBigQuery(false);
+        };
+      }
+
+      document.getElementById('bq-confirm-modal').style.display = 'flex';
+
+      // Obtener estimación real con Dry Run gratuito de BigQuery
+      const estPayload = {
+        month_date: currentMonth,
+        country_id: pendingStores[0] ? pendingStores[0].country_id : null,
+        country_code: pendingStores[0] ? pendingStores[0].country_code : '',
+        cells: pendingCells
+      };
+
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(function(estRes) {
+            if (estEl) {
+              if (estRes && estRes.bytesProcessed) {
+                const mb = (Number(estRes.bytesProcessed) / (1024 * 1024)).toFixed(1);
+                estEl.textContent = `${mb} MB (Consumo exacto facturado por BigQuery)`;
+              } else {
+                estEl.textContent = '~730 MB';
+              }
+            }
+          })
+          .withFailureHandler(function() {
+            if (estEl) estEl.textContent = '~730 MB';
+          })
+          .estimateGridUsersBytes(estPayload);
+      }
+    }
+
+    function closeBqConfirmModal() {
+      const modal = document.getElementById('bq-confirm-modal');
+      if (modal) modal.style.display = 'none';
+    }
+
+    function executeGridUsersBigQuery(forceRecalculate = false) {
+      closeBqConfirmModal();
+
+      const currentMonth = document.getElementById('filter-month').value || '2026-09-01';
+      const selectedIds = Array.from(selectedWarehouseIds);
+
+      // Si se fuerza el recálculo, se purga la caché previa
+      if (forceRecalculate) {
+        selectedIds.forEach(id => {
+          const cacheKey = `${id}__${currentMonth}__${gridDivisionCount}`;
+          gridUsersDataCache.delete(cacheKey);
+        });
+        showToast('Memoria de cuadrantes liberada. Iniciando recálculo en BigQuery...', 'info');
+      }
+
+      const pendingToCalculateIds = selectedIds.filter(id => {
+        const cacheKey = `${id}__${currentMonth}__${gridDivisionCount}`;
+        return !gridUsersDataCache.has(cacheKey);
+      });
+
+      if (pendingToCalculateIds.length === 0) {
+        showToast('Todas las tiendas seleccionadas ya están calculadas en memoria.', 'info');
+        drawGridOnMap();
+        return;
+      }
+
+      const pendingCells = currentStoreGridCells.filter(c => pendingToCalculateIds.includes(c.whId));
+      const pendingStores = pendingToCalculateIds.map(id => allWarehouses.find(w => String(w.warehouse_id).trim() === id) || { warehouse_id: id, warehouse_name: id });
+      const storeNames = pendingStores.map(w => w.warehouse_name).join(', ');
+
+      const btn = document.getElementById('btn-calc-grid-users');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="mini-spinner" style="width:10px; height:10px; border-width:1.5px; border-top-color:#0284c7;"></span> <span>Consultando BQ...</span>`;
+      }
+
+      showToast(`Consultando BigQuery para ${storeNames} (${pendingCells.length} cuadrantes)...`, 'info');
+
+      const overlay = document.getElementById('bq-query-progress-overlay');
+      const details = document.getElementById('bq-progress-overlay-details');
+      if (overlay) {
+        if (details) details.textContent = `Consultando BigQuery para ${storeNames} (${pendingCells.length} cuadrantes pendientes)...`;
+        overlay.style.display = 'flex';
+      }
+
+      const payload = {
+        warehouse_ids: pendingToCalculateIds,
+        warehouse_names: pendingStores.map(w => w.warehouse_name),
+        country_id: pendingStores[0] ? pendingStores[0].country_id : null,
+        country_code: pendingStores[0] ? pendingStores[0].country_code : '',
+        month_date: currentMonth,
+        cells: pendingCells
+      };
+
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (overlay) overlay.style.display = 'none';
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg> <span>Calcular Usuarios (BQ)</span>`;
+          }
+
+          if (res && res.success) {
+            const returnedCells = res.cellsData || {};
+
+            // Distribuir resultados individualmente a cada tienda en su propio caché
+            pendingToCalculateIds.forEach(whId => {
+              const normWhId = String(whId).trim();
+              const storeCacheKey = `${normWhId}__${currentMonth}__${gridDivisionCount}`;
+              const storeCellsData = {};
+              Object.entries(returnedCells).forEach(([cid, data]) => {
+                const normCid = String(cid).trim();
+                if (normCid.startsWith(`${normWhId}__`)) {
+                  storeCellsData[normCid] = data;
+                  const shortId = normCid.replace(`${normWhId}__`, '');
+                  storeCellsData[shortId] = data;
+                } else if (!normCid.includes('__')) {
+                  storeCellsData[normCid] = data;
+                }
+              });
+              gridUsersDataCache.set(storeCacheKey, storeCellsData);
+            });
+
+            // Guardar permanentemente en almacenamiento local persistente
+            persistGridUsersDataCache();
+
+            // Asegurar que la cuadrícula esté visible
+            isGridVisible = true;
+            const gridToggle = document.getElementById('grid-toggle');
+            if (gridToggle) gridToggle.checked = true;
+            const row = document.getElementById('grid-divisions-row');
+            if (row) row.style.display = 'flex';
+
+            window.recordBigQueryConsumption(res.bytesProcessed, res.monthBytesProcessed);
+
+            drawGridOnMap();
+
+            const billedMb = (Number(res.bytesProcessed) / (1024 * 1024)).toFixed(1);
+            const totalUsers = Object.values(returnedCells).reduce((sum, c) => sum + (c.total_users || 0), 0);
+            showToast(`Cálculo BigQuery completado: ${totalUsers.toLocaleString('es-AR')} usuarios únicos analizados (${billedMb} MB reales consumidos).`, 'success');
+          } else {
+            showToast('Error en BigQuery: ' + (res ? res.error : 'Sin respuesta'), 'danger');
+          }
+        })
+        .withFailureHandler(function(err) {
+          if (overlay) overlay.style.display = 'none';
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg> <span>Calcular Usuarios (BQ)</span>`;
+          }
+          showToast('Error de comunicación con BigQuery: ' + err.message, 'danger');
+        })
+        .calculateUsersInGridCells(payload);
+    }
+
+    function clearMapOverlays() {
+      clearGridPolygons();
+      warehouseMarkers.forEach(m => m.setMap(null));
+      warehouseMarkers = [];
+      activePolygonsMap.forEach(entry => {
+        if (entry.polygon) entry.polygon.setMap(null);
+        if (entry.ghostPolygon) entry.ghostPolygon.setMap(null);
+      });
+      activePolygonsMap.clear();
+
+      multiDatePolygonsMap.forEach(entry => {
+        if (entry.polygon) {
+          entry.polygon.setMap(null);
+          google.maps.event.clearInstanceListeners(entry.polygon);
+        }
+      });
+      multiDatePolygonsMap.clear();
+
+      warehousePolygons = [];
+      ringCircles.forEach(c => {
+        c.setMap(null);
+        google.maps.event.clearInstanceListeners(c);
+      });
+      ringCircles = [];
+      dismissTransitionBanner();
+    }
+
+    function centerMapOnSelected() {
+      if (!map || typeof map.panTo !== 'function' || selectedWarehouseIds.size === 0) return;
+      const selectedStores = allWarehouses.filter(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
+      if (selectedStores.length === 0) return;
+
+      if (selectedStores.length === 1) {
+        const pos = getWarehousePosition(selectedStores[0]);
+        if (pos) {
+          map.panTo(pos);
+          if (typeof map.setZoom === 'function') map.setZoom(14); // Nivel 5 por defecto (14x)
+        }
+        return;
+      }
+
+      if (typeof google === 'undefined' || !google.maps || !google.maps.LatLngBounds) return;
+      const bounds = new google.maps.LatLngBounds();
+      selectedStores.forEach(w => {
+        const pos = getWarehousePosition(w);
+        if (pos) bounds.extend(pos);
+      });
+      if (!bounds.isEmpty() && typeof map.fitBounds === 'function') {
+        map.fitBounds(bounds, 65);
+      }
+    }
+
+    // ============================================================
+</script>
