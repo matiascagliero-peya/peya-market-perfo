@@ -606,12 +606,17 @@
       const val = parseFloat(scale) || 0.82;
       document.body.style.zoom = val;
       localStorage.setItem('allmap_ui_zoom', String(val));
+      const textVal = Math.round(val * 100) + '%';
       const lbl = document.getElementById('lbl-ui-scale');
       if (lbl) {
-        lbl.textContent = Math.round(val * 100) + '%';
+        lbl.textContent = textVal;
+      }
+      const lblCockpit = document.getElementById('lbl-ui-scale-cockpit');
+      if (lblCockpit) {
+        lblCockpit.textContent = textVal;
       }
       if (notify) {
-        showToast(`Escala de interfaz adaptada al ${Math.round(val * 100)}%`, 'info');
+        showToast(`Escala de interfaz adaptada al ${textVal}`, 'info');
       }
       if (map && typeof google !== 'undefined' && google.maps && google.maps.event) {
         google.maps.event.trigger(map, 'resize');
