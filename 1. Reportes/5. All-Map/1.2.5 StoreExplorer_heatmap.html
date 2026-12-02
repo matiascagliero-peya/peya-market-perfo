@@ -881,6 +881,33 @@
       applyLoadedRealPointsToMap(rawPoints, zone);
     };
 
+    function getBoundingBoxFromPoints(points) {
+      if (!points || points.length === 0) return null;
+      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      let validCount = 0;
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        if (!p) continue;
+        let lat, lng;
+        if (p.location && typeof p.location.lat === 'function') {
+          lat = p.location.lat();
+          lng = p.location.lng();
+        } else {
+          lat = Number(p.lat);
+          lng = Number(p.lng);
+        }
+        if (!isNaN(lat) && !isNaN(lng) && lat !== 0) {
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+          if (lng < minLng) minLng = lng;
+          if (lng > maxLng) maxLng = lng;
+          validCount++;
+        }
+      }
+      if (validCount === 0 || minLat >= maxLat || minLng >= maxLng) return null;
+      return { minLat, maxLat, minLng, maxLng };
+    }
+
     function applyLoadedRealPointsToMap(rawPoints, zone) {
       window.RAW_REAL_BQ_POINTS = rawPoints;
       const targetLayer = currentHeatmapLayer && currentHeatmapLayer !== 'none' ? currentHeatmapLayer : 'peya_maus';
@@ -892,9 +919,40 @@
 
       createOrUpdateHeatmapLayer(realPoints);
 
-      if (zone && zone.minLat && zone.maxLat && zone.minLng && zone.maxLng) {
-        drawCalculatedHeatmapArea(zone.minLat, zone.maxLat, zone.minLng, zone.maxLng, realPoints.length, rawPoints.length);
-        renderHeatmapCalculatedSummaryCard(zone, realPoints, rawPoints.length, '0.0', 0);
+      // Extraer los límites de la zona censada (desde zone o calculados directamente de los puntos)
+      let minLat = null, maxLat = null, minLng = null, maxLng = null;
+      if (zone) {
+        if (zone.bounds) {
+          minLat = zone.bounds.minLat || zone.bounds.south;
+          maxLat = zone.bounds.maxLat || zone.bounds.north;
+          minLng = zone.bounds.minLng || zone.bounds.west;
+          maxLng = zone.bounds.maxLng || zone.bounds.east;
+        } else if (zone.minLat !== undefined && zone.maxLat !== undefined) {
+          minLat = zone.minLat;
+          maxLat = zone.maxLat;
+          minLng = zone.minLng;
+          maxLng = zone.maxLng;
+        } else if (zone.min_lat !== undefined && zone.max_lat !== undefined) {
+          minLat = zone.min_lat;
+          maxLat = zone.max_lat;
+          minLng = zone.min_lng;
+          maxLng = zone.max_lng;
+        }
+      }
+
+      if (minLat === null || maxLat === null || minLng === null || maxLng === null) {
+        const computedBox = getBoundingBoxFromPoints(rawPoints);
+        if (computedBox) {
+          minLat = computedBox.minLat;
+          maxLat = computedBox.maxLat;
+          minLng = computedBox.minLng;
+          maxLng = computedBox.maxLng;
+        }
+      }
+
+      if (minLat !== null && maxLat !== null && minLng !== null && maxLng !== null) {
+        drawCalculatedHeatmapArea(minLat, maxLat, minLng, maxLng, realPoints.length, rawPoints.length);
+        renderHeatmapCalculatedSummaryCard({ min_lat: minLat, max_lat: maxLat, min_lng: minLng, max_lng: maxLng }, realPoints, rawPoints.length, '0.0', 0);
       }
 
       const srcBadge = document.getElementById('heatmap-data-source-badge');
@@ -1459,6 +1517,13 @@
         createOrUpdateHeatmapLayer(reweighted);
         if (gHeatmapLayer && typeof gHeatmapLayer.draw === 'function') {
           gHeatmapLayer.draw();
+        }
+
+        // Trazar el marco perimetral cian neón para delimitar qué zona se cargó
+        const bbox = getBoundingBoxFromPoints(window.RAW_REAL_BQ_POINTS);
+        if (bbox) {
+          drawCalculatedHeatmapArea(bbox.minLat, bbox.maxLat, bbox.minLng, bbox.maxLng, reweighted.length, window.RAW_REAL_BQ_POINTS.length);
+          renderHeatmapCalculatedSummaryCard({ min_lat: bbox.minLat, max_lat: bbox.maxLat, min_lng: bbox.minLng, max_lng: bbox.maxLng }, reweighted, window.RAW_REAL_BQ_POINTS.length, '0.0', 0);
         }
 
         updateHeatmapScaleLegend(layerType, null, reweighted);
