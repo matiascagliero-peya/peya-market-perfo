@@ -343,17 +343,30 @@
         return;
       }
 
-      // Cuando los anillos están activos, desactivar la interacción del polígono envolvente principal
-      // para que NO intercepte clics ni hover fuera de los anillos visibles ni tape los sectores
+      // Cuando los anillos están activos, desactivar la interacción del polígono envolvente principal y sus subPolígonos
+      // para que NO intercepten clics ni hover fuera de los anillos visibles ni tapen los sectores
       const mainEntry = activePolygonsMap.get(whId);
-      if (mainEntry && mainEntry.polygon) {
-        mainEntry.polygon.setOptions({
-          fillOpacity: 0.0,
-          strokeWeight: 0,
-          strokeOpacity: 0.0,
-          clickable: false,
-          zIndex: 1
-        });
+      if (mainEntry) {
+        if (mainEntry.polygon) {
+          mainEntry.polygon.setOptions({
+            fillOpacity: 0.0,
+            strokeWeight: 0,
+            strokeOpacity: 0.0,
+            clickable: false,
+            zIndex: 1
+          });
+        }
+        if (mainEntry.subPolygons && Array.isArray(mainEntry.subPolygons)) {
+          mainEntry.subPolygons.forEach(p => {
+            if (p) p.setOptions({
+              fillOpacity: 0.0,
+              strokeWeight: 0,
+              strokeOpacity: 0.0,
+              clickable: false,
+              zIndex: 1
+            });
+          });
+        }
       }
 
       const RING_LABELS = ['< 1 KM', '1-2 KM', '2-3 KM', '3-4 KM', '4-5 KM', '5-6.5 KM', '6.5-8 KM'];
@@ -565,6 +578,9 @@
             entry.polygon.setMap(null);
             google.maps.event.clearInstanceListeners(entry.polygon);
           }
+          if (entry && entry.subPolygons && Array.isArray(entry.subPolygons)) {
+            entry.subPolygons.forEach(p => { if (p) { p.setMap(null); google.maps.event.clearInstanceListeners(p); } });
+          }
           if (typeof removeBoundaryCableForWarehouse === 'function') {
             removeBoundaryCableForWarehouse(whId);
           }
@@ -578,6 +594,9 @@
           if (entry && entry.polygon) {
             entry.polygon.setMap(null);
             google.maps.event.clearInstanceListeners(entry.polygon);
+          }
+          if (entry && entry.subPolygons && Array.isArray(entry.subPolygons)) {
+            entry.subPolygons.forEach(p => { if (p) { p.setMap(null); google.maps.event.clearInstanceListeners(p); } });
           }
           if (entry && entry.ghostPolygon) {
             entry.ghostPolygon.setMap(null);

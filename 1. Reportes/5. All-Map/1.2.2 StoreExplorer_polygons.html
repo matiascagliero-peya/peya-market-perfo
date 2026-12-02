@@ -3503,20 +3503,41 @@
       if (!pData) return;
       const pId = String(pData.warehouse_id).trim();
       const mapKey = `${pId}__${mDate}`;
-      const whsObj = allWarehouses.find(item => String(item.warehouse_id).trim() === pId) || {};
+      
+      let whsObj = allWarehouses.find(item => 
+        String(item.warehouse_id || '').trim().toLowerCase() === pId.toLowerCase() ||
+        (item.warehouse_name && pData.warehouse_name && String(item.warehouse_name).trim().toLowerCase() === String(pData.warehouse_name).trim().toLowerCase())
+      );
+      if (!whsObj) whsObj = Object.assign({}, pData);
+      if (!whsObj.warehouse_id) whsObj.warehouse_id = pId;
+      if (!whsObj.warehouse_name) whsObj.warehouse_name = pData.warehouse_name || pId;
 
       // 1. REGLA ESTRICTA: Destruir cualquier polígono anterior de este WHS en el mapa
       const existing = multiDatePolygonsMap.get(mapKey);
-      if (existing && existing.polygon) {
-        existing.polygon.setMap(null);
-        google.maps.event.clearInstanceListeners(existing.polygon);
+      if (existing) {
+        if (existing.polygon) {
+          existing.polygon.setMap(null);
+          google.maps.event.clearInstanceListeners(existing.polygon);
+        }
+        if (existing.subPolygons && Array.isArray(existing.subPolygons)) {
+          existing.subPolygons.forEach(p => {
+            if (p) { p.setMap(null); google.maps.event.clearInstanceListeners(p); }
+          });
+        }
         multiDatePolygonsMap.delete(mapKey);
       }
 
       const activeEntry = activePolygonsMap.get(pId);
-      if (activeEntry && activeEntry.polygon) {
-        activeEntry.polygon.setMap(null);
-        google.maps.event.clearInstanceListeners(activeEntry.polygon);
+      if (activeEntry) {
+        if (activeEntry.polygon) {
+          activeEntry.polygon.setMap(null);
+          google.maps.event.clearInstanceListeners(activeEntry.polygon);
+        }
+        if (activeEntry.subPolygons && Array.isArray(activeEntry.subPolygons)) {
+          activeEntry.subPolygons.forEach(p => {
+            if (p) { p.setMap(null); google.maps.event.clearInstanceListeners(p); }
+          });
+        }
         activePolygonsMap.delete(pId);
       }
 
@@ -3707,21 +3728,47 @@
       if (!shapeCheck || !shapeCheck.coords) return;
       const coords = shapeCheck.coords;
 
-      const polygon = new google.maps.Polygon({
-        paths: coords,
-        strokeColor: strokeCol,
-        strokeOpacity: 1.0,
-        strokeWeight: strokeW,
-        fillColor: fillCol,
-        fillOpacity: fillOp,
-        map: map,
-        zIndex: isPrimary ? (activePartnerObj ? 30 : 25) : 2
-      });
+      // Detectar si coords es un conjunto de múltiples polígonos disjuntos (MultiPolygon / Multi-Market)
+      // En Google Maps, paths: [r1, r2, r3] se interpreta como polígono con agujeros interiores y rompe los eventos de mouse.
+      // Solución: Crear un google.maps.Polygon individual para cada shape disjunto y bindear eventos a todos ellos.
+      const isMultiDisjoint = (Array.isArray(coords) && coords.length > 0 && Array.isArray(coords[0]));
+      const subPolygons = [];
+      let mainPolygon = null;
 
-      bindPolygonEvents(polygon, whsObj, activePartnerObj);
+      if (isMultiDisjoint && coords.length > 1) {
+        coords.forEach((singlePath, idx) => {
+          const poly = new google.maps.Polygon({
+            paths: singlePath,
+            strokeColor: strokeCol,
+            strokeOpacity: 1.0,
+            strokeWeight: strokeW,
+            fillColor: fillCol,
+            fillOpacity: fillOp,
+            map: map,
+            zIndex: isPrimary ? (activePartnerObj ? 30 : 25) : 2
+          });
+          bindPolygonEvents(poly, whsObj, activePartnerObj);
+          subPolygons.push(poly);
+          if (idx === 0) mainPolygon = poly;
+        });
+      } else {
+        mainPolygon = new google.maps.Polygon({
+          paths: coords,
+          strokeColor: strokeCol,
+          strokeOpacity: 1.0,
+          strokeWeight: strokeW,
+          fillColor: fillCol,
+          fillOpacity: fillOp,
+          map: map,
+          zIndex: isPrimary ? (activePartnerObj ? 30 : 25) : 2
+        });
+        bindPolygonEvents(mainPolygon, whsObj, activePartnerObj);
+        subPolygons.push(mainPolygon);
+      }
 
       multiDatePolygonsMap.set(mapKey, {
-        polygon: polygon,
+        polygon: mainPolygon,
+        subPolygons: subPolygons,
         coords: coords,
         month: mDate,
         colorDef: colorDef,
@@ -3731,14 +3778,15 @@
 
       if (isPrimary) {
         activePolygonsMap.set(pId, {
-          polygon: polygon,
+          polygon: mainPolygon,
+          subPolygons: subPolygons,
           ghostPolygon: null,
           coords: coords,
           month: mDate,
           activePartner: activePartnerObj,
           coverageAreaKm2: activeAreaKm2
         });
-        createBoundaryCableForWarehouse(pId, coords, (colorDef && colorDef.stroke) ? colorDef.stroke : '#ea044e', polygon);
+        createBoundaryCableForWarehouse(pId, coords, (colorDef && colorDef.stroke) ? colorDef.stroke : '#ea044e', mainPolygon);
       }
     }
 
