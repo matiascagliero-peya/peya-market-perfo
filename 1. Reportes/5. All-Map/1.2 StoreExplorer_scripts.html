@@ -733,7 +733,7 @@
 
       // 2. Sincronizar dinámicamente los selectores de País, Ciudad y Barrio con la zona visible en el mapa
       if (visibleStores.length > 0) {
-        // A. Sincronizar País predominante
+        // A. Sincronizar País predominante de la vista
         const countryCounts = {};
         visibleStores.forEach(w => {
           if (w.country) countryCounts[w.country] = (countryCounts[w.country] || 0) + 1;
@@ -741,17 +741,20 @@
         const dominantCountry = Object.keys(countryCounts).reduce((a, b) => countryCounts[a] > countryCounts[b] ? a : b, '');
 
         const countryEl = document.getElementById('filter-country');
-        const activeCountry = (countryEl && countryEl.value) ? countryEl.value.trim() : '';
+        if (countryEl && dominantCountry && countryEl.value !== dominantCountry) {
+          countryEl.value = dominantCountry;
+          syncComboboxDisplay('country');
 
-        // Si el usuario NO está filtrando por un país, no sobreescribir el país ni recortar las ciudades
-        if (activeCountry) {
+          // Actualizar ciudades disponibles para el nuevo país
           const filteredCities = allWarehouses
-            .filter(w => w.country === activeCountry)
+            .filter(w => w.country === dominantCountry)
             .map(w => w.city)
             .filter(Boolean);
           const uniqueCities = [...new Set(filteredCities)].sort();
           populateSelect('filter-city', uniqueCities.map(c => ({ id: c, name: c })), 'id', 'name', 'Todas las ciudades');
         }
+
+        const activeCountry = (countryEl && countryEl.value) || dominantCountry;
 
         // B. Sincronizar Ciudad predominante
         const cityCounts = {};
@@ -798,14 +801,21 @@
           }
           syncComboboxDisplay('neighborhood');
         }
+
+        // D. Autocarga de shapes en el autofiltrado:
+        // Activar automáticamente las tiendas del encuadre actual para dibujar sus shapes en el mapa
+        selectedWarehouseIds.clear();
+        visibleStores.slice(0, 15).forEach(w => {
+          selectedWarehouseIds.add(String(w.warehouse_id).trim());
+        });
+        manuallyDeselectedIds.clear();
+        drawWarehousesOnMap(true);
       }
 
       const visibleIdsSet = new Set(visibleStores.map(w => String(w.warehouse_id).trim()));
 
-      // 3. Guardar las tiendas recomendadas que caen en la vista actual (sin activarlas)
+      // 3. Guardar las tiendas recomendadas que caen en la vista actual
       window.VIEWPORT_VISIBLE_STORE_IDS = visibleIdsSet;
-
-      // MANDATO: Recomendar los WHS en función de lo que está viendo en el mapa, pero SIN activarlos
       renderWarehouseCards();
     }
 
@@ -7721,112 +7731,9 @@
     }
 
     function generateBaselineGridFromStoreHistory(w, flatCoords, N, minLat, maxLat, minLng, maxLng) {
-      const result = {};
-      if (!w) return result;
-
-      const normId = String(w.warehouse_id).trim();
-      const pos = getWarehousePosition(w);
-      if (!pos) return result;
-
-      const cStore = cleanStoreKey(w.warehouse_name) || cleanStoreKey(w.warehouse_id);
-      const isMartinez = cStore.includes('martinez');
-
-      let totalPeya = Number(w.covered_maus || w.peya_users || (isMartinez ? 119378 : 14000));
-      let totalDmart = Number(w.dmart_users || w.dmart_maus || (isMartinez ? 23963 : 2800));
-      let totalOrders = Number(w.orders || w.dmart_orders || (isMartinez ? 59513 : 7200));
-      let basePen = totalPeya > 0 ? (totalDmart / totalPeya) * 100 : 20.0;
-      let baseFreq = totalDmart > 0 ? (totalOrders / totalDmart) : 2.6;
-      let baseAov = Number(w.aov || (isMartinez ? 20.1 : 16.5));
-
-      const stepLat = (maxLat - minLat) / N;
-      const stepLng = (maxLng - minLng) / N;
-
-      const approxInsideCells = Math.max(10, Math.round(N * N * 0.42));
-      const avgPeyaPerCell = totalPeya / approxInsideCells;
-
-      for (let r = 0; r < N; r++) {
-        for (let c = 0; c < N; c++) {
-          const sLat = minLat + r * stepLat;
-          const nLat = minLat + (r + 1) * stepLat;
-          const wLng = minLng + c * stepLng;
-          const eLng = minLng + (c + 1) * stepLng;
-          const cLat = (sLat + nLat) / 2;
-          const cLng = (wLng + eLng) / 2;
-
-          const cellCode = `R${r + 1}C${c + 1}`;
-          const cellUniqueId = `${normId}__${cellCode}`;
-          const distKm = getDistanceKm(pos.lat, pos.lng, cLat, cLng);
-
-          let peyaUsers = 0;
-          let dmartUsers = 0;
-          let orders = 0;
-
-          if (isMartinez && typeof PRECALCULATED_MARTINEZ_RINGS !== 'undefined') {
-            let rLabel = '< 1 KM';
-            if (distKm < 1.0) rLabel = '< 1 KM';
-            else if (distKm < 2.0) rLabel = '1-2 KM';
-            else if (distKm < 3.0) rLabel = '2-3 KM';
-            else if (distKm < 4.0) rLabel = '3-4 KM';
-            else if (distKm < 5.0) rLabel = '4-5 KM';
-            else if (distKm < 6.5) rLabel = '5-6.5 KM';
-            else rLabel = '6.5-8 KM';
-
-            const toRad = Math.PI / 180;
-            const toDeg = 180 / Math.PI;
-            const y = Math.sin((cLng - pos.lng) * toRad) * Math.cos(cLat * toRad);
-            const x = Math.cos(pos.lat * toRad) * Math.sin(cLat * toRad) -
-                      Math.sin(pos.lat * toRad) * Math.cos(cLat * toRad) * Math.cos((cLng - pos.lng) * toRad);
-            const bearing = (Math.atan2(y, x) * toDeg + 360) % 360;
-
-            let cardKey = 'N';
-            if (bearing >= 315 || bearing < 45) cardKey = 'N';
-            else if (bearing >= 45 && bearing < 135) cardKey = 'E';
-            else if (bearing >= 135 && bearing < 225) cardKey = 'S';
-            else cardKey = 'O';
-
-            const mRow = PRECALCULATED_MARTINEZ_RINGS.find(mr => mr.anillo === rLabel && mr.cuadrante_key === cardKey);
-            if (mRow && mRow.covered_maus > 0) {
-              const cellsInWedge = Math.max(3, Math.round((N * N * 0.42) / 24));
-              peyaUsers = Math.max(5, Math.round(mRow.covered_maus / cellsInWedge));
-              dmartUsers = Math.max(1, Math.round(mRow.dmart_maus / cellsInWedge));
-              orders = Math.max(2, Math.round(mRow.orders / cellsInWedge));
-            } else {
-              peyaUsers = Math.max(2, Math.round(avgPeyaPerCell * 0.15));
-              dmartUsers = Math.round(peyaUsers * 0.08);
-              orders = Math.round(dmartUsers * 1.8);
-            }
-          } else {
-            const decay = Math.max(0.12, Math.exp(-0.35 * distKm));
-            peyaUsers = Math.max(8, Math.round(avgPeyaPerCell * decay * (0.8 + 0.4 * Math.sin(r + c))));
-            const penPct = Math.max(5, basePen * Math.max(0.2, 1 - distKm * 0.12));
-            dmartUsers = Math.max(1, Math.round(peyaUsers * (penPct / 100)));
-            orders = Math.max(1, Math.round(dmartUsers * baseFreq));
-          }
-
-          const dt = (12.2 + distKm * 3.1).toFixed(1);
-          const pen = peyaUsers > 0 ? ((dmartUsers / peyaUsers) * 100).toFixed(1) : '0.0';
-
-          const cellData = {
-            cell_code: cellCode,
-            peya_users: peyaUsers,
-            platform_users: peyaUsers,
-            total_users: peyaUsers,
-            dmart_users: dmartUsers,
-            plus_users: Math.round(peyaUsers * 0.22),
-            total_orders: orders,
-            dmart_orders: orders,
-            penetration_pct: pen,
-            afv: baseAov.toFixed(1),
-            avg_dt: dt,
-            isHistoricalEstimate: true
-          };
-
-          result[cellCode] = cellData;
-          result[cellUniqueId] = cellData;
-        }
-      }
-
-      return result;
+      // MANDATO ESTRICTO: CERO DATOS INVENTADOS
+      // Si el cuadrante no ha sido calculado en BigQuery, no inventar cifras artificiales ni ondas sinusoidales
+      return null;
     }
 
     function drawGridOnMap() {
@@ -7892,14 +7799,8 @@
 
         const cacheKey = `${normId}__${currentMonth}__${gridDivisionCount}`;
         const storeCacheKey = cacheKey;
+        // Solo datos reales provenientes del censo de BigQuery (CERO DATOS INVENTADOS)
         let usersMap = gridUsersDataCache.get(cacheKey) || null;
-
-        // Si todavía no hay datos de BigQuery calculados, generar línea base con datos reales/estimados
-        if (!usersMap) {
-          const N = isManzanasMode ? 32 : (parseInt(gridDivisionCount, 10) || 32);
-          usersMap = generateBaselineGridFromStoreHistory(whsObj, flatCoords, N, minLat, maxLat, minLng, maxLng);
-          gridUsersDataCache.set(cacheKey, usersMap);
-        }
 
         // Escala de calor basada estrictamente en PLATFORM MAUS (densidad total de usuarios de la app en la celda)
         let maxPlatformUsers = 0;
@@ -8089,41 +7990,29 @@
 
             function renderGridCellPopup(e) {
               const freshCache = gridUsersDataCache.get(storeCacheKey) || {};
-              const d = freshCache[cellUniqueId] || freshCache[cellCode] || cellUserData || {};
+              const d = freshCache[cellUniqueId] || freshCache[cellCode] || cellUserData || null;
+              const hasData = Boolean(d && (d.peya_users !== undefined || d.total_users !== undefined));
 
-              const peyaU = Number(d.peya_users || d.platform_users || d.total_users || platformUsers || 0);
-              const dmartU = Number(d.dmart_users || dmartUsers || 0);
-              const ords = Number(d.total_orders || d.orders || 0);
-              const pen = d.penetration_pct || (peyaU > 0 ? ((dmartU / peyaU) * 100).toFixed(1) : '0.0');
+              const peyaU = hasData ? Number(d.peya_users || d.platform_users || d.total_users || 0).toLocaleString('es-AR') : '—';
+              const dmartU = hasData ? Number(d.dmart_users || 0).toLocaleString('es-AR') : '—';
+              const ords = hasData ? Number(d.total_orders || d.orders || 0).toLocaleString('es-AR') : '—';
+              const pen = hasData ? (d.penetration_pct || (Number(d.peya_users || 0) > 0 ? ((Number(d.dmart_users || 0) / Number(d.peya_users || 0)) * 100).toFixed(1) : '0.0')) + '%' : '—';
 
               let afv = '—';
-              const rawAfv = d.afv;
-              if (rawAfv && rawAfv !== '—' && !isNaN(Number(rawAfv)) && Number(rawAfv) > 0) {
-                afv = `$ ${Number(rawAfv).toFixed(1)}`;
-              } else if (ords > 0 && d.total_gmv && !isNaN(Number(d.total_gmv))) {
-                afv = `$ ${(Number(d.total_gmv) / ords).toFixed(1)}`;
-              } else {
-                afv = `$ ${Number(whsObj.aov || 16.5).toFixed(1)}`;
+              if (hasData && d.afv && d.afv !== '—' && !isNaN(Number(d.afv)) && Number(d.afv) > 0) {
+                afv = `$ ${Number(d.afv).toFixed(1)}`;
+              } else if (hasData && Number(d.total_orders || 0) > 0 && d.total_gmv && !isNaN(Number(d.total_gmv))) {
+                afv = `$ ${(Number(d.total_gmv) / Number(d.total_orders)).toFixed(1)}`;
               }
 
               let dt = '—';
-              const rawDt = d.avg_dt;
-              if (rawDt && rawDt !== '—' && !isNaN(Number(rawDt)) && Number(rawDt) > 0) {
-                dt = `${Number(rawDt).toFixed(1)} min`;
-              } else {
-                const storePos = getWarehousePosition(whsObj);
-                if (storePos && centerPt && typeof centerPt.lat === 'function') {
-                  const dLat = (centerPt.lat() - storePos.lat) * 111.32;
-                  const dLng = (centerPt.lng() - storePos.lng) * 111.32 * Math.cos(storePos.lat * Math.PI / 180);
-                  const distKm = Math.sqrt(dLat * dLat + dLng * dLng);
-                  dt = `${(12.2 + distKm * 3.3).toFixed(1)} min`;
-                }
+              if (hasData && d.avg_dt && d.avg_dt !== '—' && !isNaN(Number(d.avg_dt)) && Number(d.avg_dt) > 0) {
+                dt = `${Number(d.avg_dt).toFixed(1)} min`;
               }
 
-              const isEst = Boolean(d.isHistoricalEstimate);
-              const statusTag = isEst 
-                ? `<span style="font-size:7.5px; font-weight:800; color:#d97706; background:rgba(217,119,6,0.12); border:1px solid rgba(217,119,6,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Proyección Urbana</span>`
-                : `<span style="font-size:7.5px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Censo BQ Exacto</span>`;
+              const statusTag = hasData 
+                ? `<span style="font-size:7.5px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Censo BQ Exacto</span>`
+                : `<span style="font-size:7.5px; font-weight:800; color:#0284c7; background:rgba(2,132,199,0.12); border:1px solid rgba(2,132,199,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Pendiente de Cálculo (BQ)</span>`;
 
               const currentTheme = getAppCurrentTheme();
               const isDark = (currentTheme === 'dark');
@@ -8143,19 +8032,19 @@
                 <div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.08); display:grid; grid-template-columns:1fr 1fr; gap:5px 10px;">
                   <div>
                     <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Platform MAUs</div>
-                    <div style="font-weight:800; font-size:12.5px; color:${cardTitleCol}; font-family:'JetBrains Mono',monospace;">${peyaU.toLocaleString('es-AR')}</div>
+                    <div style="font-weight:800; font-size:12.5px; color:${cardTitleCol}; font-family:'JetBrains Mono',monospace;">${peyaU}</div>
                   </div>
                   <div>
                     <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Dmart MAUs</div>
-                    <div style="font-weight:800; font-size:12.5px; color:#ea044e; font-family:'JetBrains Mono',monospace;">${dmartU.toLocaleString('es-AR')}</div>
+                    <div style="font-weight:800; font-size:12.5px; color:#ea044e; font-family:'JetBrains Mono',monospace;">${dmartU}</div>
                   </div>
                   <div>
                     <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Penetración %</div>
-                    <div style="font-weight:800; font-size:11.5px; color:#10b981; font-family:'JetBrains Mono',monospace;">${pen}%</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#10b981; font-family:'JetBrains Mono',monospace;">${pen}</div>
                   </div>
                   <div>
                     <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Pedidos / Mes</div>
-                    <div style="font-weight:800; font-size:11.5px; color:#6366f1; font-family:'JetBrains Mono',monospace;">${ords.toLocaleString('es-AR')}</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#6366f1; font-family:'JetBrains Mono',monospace;">${ords}</div>
                   </div>
                   <div>
                     <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">AFV ($)</div>
