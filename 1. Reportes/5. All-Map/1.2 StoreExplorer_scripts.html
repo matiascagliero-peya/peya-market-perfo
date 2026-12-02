@@ -5893,7 +5893,11 @@
       // 3. REGLA FUNDAMENTAL: ACHICAR (o cambiar) EL POLÍGONO BASE DE INMEDIATO
       // Si el nuevo partner tiene un shape más chico, el shape base se achica al instante sin dejar la zona vieja
       if (prevEntry && prevEntry.polygon && newCoords && newCoords.length >= 3) {
-        prevEntry.polygon.setPath(newCoords);
+        if (Array.isArray(newCoords[0])) {
+          prevEntry.polygon.setPaths(newCoords);
+        } else {
+          prevEntry.polygon.setPath(newCoords);
+        }
         prevEntry.coords = newCoords;
         const vDef = classifyPartnerVertical(foundPartner?.partner_name || foundPartner?.business_type || partnerName);
         prevEntry.polygon.setOptions({
@@ -5902,6 +5906,10 @@
           fillOpacity: 0.28,
           strokeWeight: 3.0
         });
+
+        // Actualizar de inmediato la línea del borde móvil para que siga exactamente el nuevo shape
+        createBoundaryCableForWarehouse(normWhId, newCoords, vDef.color, prevEntry.polygon);
+        startBoundaryCableAnimation();
       } else {
         // Si no existía, redibujar normalmente
         multiDatePolygonsMap.delete(mapKey);
@@ -6217,8 +6225,36 @@
       return sym;
     }
 
-    function normalizePathForCable(coords, polygon = null) {
-      if (polygon && typeof polygon.getPath === 'function') {
+    function getPathsFromPolygonOrCoords(polygon, coords) {
+      const resultPaths = [];
+
+      // 1. Extraer directamente desde la instancia Polygon de Google Maps si existe
+      if (polygon && typeof polygon.getPaths === 'function') {
+        try {
+          const pathsArr = polygon.getPaths();
+          if (pathsArr && pathsArr.getLength && pathsArr.getLength() > 0) {
+            for (let p = 0; p < pathsArr.getLength(); p++) {
+              const gPath = pathsArr.getAt(p);
+              if (gPath && gPath.getLength && gPath.getLength() >= 3) {
+                const arr = [];
+                for (let i = 0; i < gPath.getLength(); i++) {
+                  const pt = gPath.getAt(i);
+                  arr.push({ lat: pt.lat(), lng: pt.lng() });
+                }
+                if (arr.length >= 3) {
+                  const first = arr[0];
+                  const last = arr[arr.length - 1];
+                  if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
+                    arr.push({ lat: first.lat, lng: first.lng });
+                  }
+                  resultPaths.push(arr);
+                }
+              }
+            }
+            if (resultPaths.length > 0) return resultPaths;
+          }
+        } catch(e) {}
+      } else if (polygon && typeof polygon.getPath === 'function') {
         try {
           const gPath = polygon.getPath();
           if (gPath && gPath.getLength && gPath.getLength() >= 3) {
@@ -6233,59 +6269,66 @@
               if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
                 arr.push({ lat: first.lat, lng: first.lng });
               }
-              return arr;
+              resultPaths.push(arr);
+              return resultPaths;
             }
           }
         } catch(e) {}
       }
 
+      function cleanSingleRing(raw) {
+        if (!Array.isArray(raw) || raw.length < 3) return null;
+        const path = [];
+        raw.forEach(pt => {
+          if (!pt) return;
+          let lat, lng;
+          if (typeof pt.lat === 'function') {
+            lat = pt.lat();
+            lng = pt.lng();
+          } else if (pt.lat !== undefined && pt.lng !== undefined) {
+            lat = Number(pt.lat);
+            lng = Number(pt.lng);
+          } else if (Array.isArray(pt) && pt.length >= 2) {
+            const p1 = Number(pt[0]);
+            const p2 = Number(pt[1]);
+            if (Math.abs(p1) > Math.abs(p2)) {
+              lat = p2;
+              lng = p1;
+            } else {
+              lat = p1;
+              lng = p2;
+            }
+          }
+          if (!isNaN(lat) && !isNaN(lng) && lat !== 0) {
+            path.push({ lat: lat, lng: lng });
+          }
+        });
+        if (path.length >= 3) {
+          const first = path[0];
+          const last = path[path.length - 1];
+          if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
+            path.push({ lat: first.lat, lng: first.lng });
+          }
+          return path;
+        }
+        return null;
+      }
+
       if (!coords) return [];
 
-      let raw = coords;
-      while (Array.isArray(raw) && raw.length > 0 && Array.isArray(raw[0])) {
-        if (typeof raw[0][0] === 'number' && typeof raw[0][1] === 'number' && raw[0].length === 2) {
-          break;
-        }
-        raw = raw[0];
+      // Si coords es un array de anillos [ [pt1, ...], [pt2, ...] ]
+      if (Array.isArray(coords) && coords.length > 0 && Array.isArray(coords[0]) && !(typeof coords[0][0] === 'number' && coords[0].length === 2)) {
+        coords.forEach(ring => {
+          const cleaned = cleanSingleRing(ring);
+          if (cleaned) resultPaths.push(cleaned);
+        });
+        if (resultPaths.length > 0) return resultPaths;
       }
 
-      if (!Array.isArray(raw) || raw.length < 3) return [];
+      const single = cleanSingleRing(coords);
+      if (single) resultPaths.push(single);
 
-      const path = [];
-      raw.forEach(pt => {
-        if (!pt) return;
-        let lat, lng;
-        if (typeof pt.lat === 'function') {
-          lat = pt.lat();
-          lng = pt.lng();
-        } else if (pt.lat !== undefined && pt.lng !== undefined) {
-          lat = Number(pt.lat);
-          lng = Number(pt.lng);
-        } else if (Array.isArray(pt) && pt.length >= 2) {
-          const p1 = Number(pt[0]);
-          const p2 = Number(pt[1]);
-          if (Math.abs(p1) > Math.abs(p2)) {
-            lat = p2;
-            lng = p1;
-          } else {
-            lat = p1;
-            lng = p2;
-          }
-        }
-        if (!isNaN(lat) && !isNaN(lng) && lat !== 0) {
-          path.push({ lat: lat, lng: lng });
-        }
-      });
-
-      if (path.length > 0) {
-        const first = path[0];
-        const last = path[path.length - 1];
-        if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
-          path.push({ lat: first.lat, lng: first.lng });
-        }
-      }
-
-      return path;
+      return resultPaths;
     }
 
     function createBoundaryCableForWarehouse(whId, coords, shapeColor = '#ea044e', polygon = null) {
@@ -6294,8 +6337,8 @@
 
       removeBoundaryCableForWarehouse(normId);
 
-      const closedPath = normalizePathForCable(coords, polygon);
-      if (!closedPath || closedPath.length < 3) return;
+      const allPaths = getPathsFromPolygonOrCoords(polygon, coords);
+      if (!allPaths || allPaths.length === 0) return;
 
       // Color de las flechas: cuando hay múltiples almacenes activos juntos, asignar un color diferenciado a cada uno
       let actualArrowColor = shapeColor;
@@ -6310,54 +6353,65 @@
       }
       if (!actualArrowColor || actualArrowColor === '#000000') actualArrowColor = '#ea044e';
 
-      // MANDATO DEL USUARIO: cuando los anillos están ACTIVOS, cambiar el borde negro por el color del shape para diferenciarlos
       const cableStrokeColor = isRingsVisible ? actualArrowColor : '#000000';
       const arrowSymbol = getBoundaryCableArrowSymbol(actualArrowColor);
       if (isRingsVisible) {
-        // En modo anillos con borde del color del shape, flechas blancas nítidas con contorno fino para máximo contraste
         arrowSymbol.fillColor = '#ffffff';
         arrowSymbol.strokeColor = '#000000';
         arrowSymbol.strokeWeight = 1.0;
       }
 
-      const cablePoly = new google.maps.Polyline({
-        path: closedPath,
-        strokeColor: cableStrokeColor, // Negro en modo normal, color del shape cuando los anillos están activos
-        strokeOpacity: 0.95,
-        strokeWeight: 4.2, // Grosor envolvente para contener la flecha
-        map: map,
-        zIndex: 200, // Máxima prioridad por encima de polígonos (25-90) y grillas (80)
-        clickable: false,
-        icons: [
-          {
-            icon: arrowSymbol,
-            offset: '0%',
-            repeat: '24px'
-          }
-        ]
+      const polylinesList = [];
+
+      allPaths.forEach(closedPath => {
+        const cablePoly = new google.maps.Polyline({
+          path: closedPath,
+          strokeColor: cableStrokeColor,
+          strokeOpacity: 0.95,
+          strokeWeight: 4.2,
+          map: map,
+          zIndex: 200,
+          clickable: false,
+          icons: [
+            {
+              icon: arrowSymbol,
+              offset: '0%',
+              repeat: '24px'
+            }
+          ]
+        });
+        cablePoly._arrowColor = actualArrowColor;
+        polylinesList.push(cablePoly);
       });
 
-      cablePoly._arrowColor = actualArrowColor;
-      boundaryCablePolylines.set(normId, cablePoly);
+      boundaryCablePolylines.set(normId, polylinesList);
       startBoundaryCableAnimation();
     }
 
     function removeBoundaryCableForWarehouse(whId) {
       const normId = String(whId).trim();
-      const poly = boundaryCablePolylines.get(normId);
-      if (poly) {
-        poly.setMap(null);
-        google.maps.event.clearInstanceListeners(poly);
+      const list = boundaryCablePolylines.get(normId);
+      if (list) {
+        const arr = Array.isArray(list) ? list : [list];
+        arr.forEach(poly => {
+          if (poly) {
+            poly.setMap(null);
+            google.maps.event.clearInstanceListeners(poly);
+          }
+        });
         boundaryCablePolylines.delete(normId);
       }
     }
 
     function clearBoundaryCablePolylines() {
-      boundaryCablePolylines.forEach(poly => {
-        if (poly) {
-          poly.setMap(null);
-          google.maps.event.clearInstanceListeners(poly);
-        }
+      boundaryCablePolylines.forEach(list => {
+        const arr = Array.isArray(list) ? list : [list];
+        arr.forEach(poly => {
+          if (poly) {
+            poly.setMap(null);
+            google.maps.event.clearInstanceListeners(poly);
+          }
+        });
       });
       boundaryCablePolylines.clear();
       stopBoundaryCableAnimation();
@@ -6368,22 +6422,23 @@
 
       boundaryAnimationTimer = setInterval(() => {
         if (boundaryCablePolylines.size === 0) return;
-        // Animación suave optimizada a 85ms (+0.25% por tick) para evitar repintados continuos del canvas
         boundaryAnimOffset = (boundaryAnimOffset + 0.25) % 100;
-
         const offsetStr = boundaryAnimOffset.toFixed(2) + '%';
 
-        boundaryCablePolylines.forEach(poly => {
-          if (poly && poly.getMap()) {
-            const arrowCol = poly._arrowColor || '#ea044e';
-            poly.set('icons', [
-              {
-                icon: getBoundaryCableArrowSymbol(arrowCol),
-                offset: offsetStr,
-                repeat: '24px'
-              }
-            ]);
-          }
+        boundaryCablePolylines.forEach(list => {
+          const arr = Array.isArray(list) ? list : [list];
+          arr.forEach(poly => {
+            if (poly && poly.getMap()) {
+              const arrowCol = poly._arrowColor || '#ea044e';
+              poly.set('icons', [
+                {
+                  icon: getBoundaryCableArrowSymbol(arrowCol),
+                  offset: offsetStr,
+                  repeat: '24px'
+                }
+              ]);
+            }
+          });
         });
       }, 85);
     }
