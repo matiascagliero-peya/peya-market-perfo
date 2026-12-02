@@ -491,21 +491,10 @@ const ALL_STORE_METRICS = generateMockKpiMetrics(MOCK_WAREHOUSES.map(w => w.ware
 const ALL_STORE_RINGS = generateMockRings(MOCK_WAREHOUSES.map(w => w.warehouse_id));
 
 function buildHtml() {
-  try {
-    const builder = require('./build_scripts.js');
-    builder.build();
-  } catch(e) {
-    console.error('[server.js] Error en build_scripts:', e.message);
-  }
-
   const htmlPath = path.join(DIR, '1. StoreExplorer.html');
-  const stylesPath = path.join(DIR, '1.3 StoreExplorer_styles.html');
-  const scriptsPath = path.join(DIR, '1.2 StoreExplorer_scripts.html');
   const navPath = path.join(DIR, '_nav.html');
 
   let html = fs.readFileSync(htmlPath, 'utf8');
-  const styles = fs.existsSync(stylesPath) ? fs.readFileSync(stylesPath, 'utf8') : '';
-  const scripts = fs.existsSync(scriptsPath) ? fs.readFileSync(scriptsPath, 'utf8') : '';
   let nav = fs.existsSync(navPath) ? fs.readFileSync(navPath, 'utf8') : '';
 
   // Evaluar nav
@@ -520,9 +509,18 @@ function buildHtml() {
   nav = nav.replace(/<\?\s*\}\s*\?>/g, '');
   nav = nav.replace(/<\?[\s\S]*?\?>/g, '');
 
-  html = html.replace(/<\?!=\s*include\(['"]1\.3 StoreExplorer_styles['"]\);?\s*\?>/g, () => styles);
   html = html.replace(/<\?!=\s*include\(['"]_nav['"][\s\S]*?\?>/g, () => nav);
-  html = html.replace(/<\?!=\s*include\(['"]1\.2 StoreExplorer_scripts['"]\);?\s*\?>/g, () => scripts);
+
+  // Inclusión dinámica de cualquier archivo HTML (estilos, submódulos 1.2.1 a 1.2.6, etc.)
+  html = html.replace(/<\?!=\s*include\(['"]([^'"]+)['"](?:\s*,[\s\S]*?)?\);?\s*\?>/g, (match, fileName) => {
+    let candidate = fileName.trim();
+    if (!candidate.endsWith('.html')) candidate += '.html';
+    const filePath = path.join(DIR, candidate);
+    if (fs.existsSync(filePath)) {
+      return fs.readFileSync(filePath, 'utf8');
+    }
+    return '';
+  });
   html = html.replace(/<\?!=\s*preloadedInitialData\s*\|\|\s*'null'\s*\?>/g, () => JSON.stringify(INITIAL_DATA_PAYLOAD));
   html = html.replace(/<\?=\s*\(typeof isDebugMode[^?]+\)\s*\?>/g, () => 'display:none;');
   html = html.replace(/<\?[\s\S]*?\?>/g, '');

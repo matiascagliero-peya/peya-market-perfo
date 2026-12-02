@@ -1287,34 +1287,29 @@
 
   <script id="mapster-initial-json" type="application/json"><?!= preloadedInitialData || 'null' ?></script>
 
-  <?!= include('1.2 StoreExplorer_scripts'); ?>
+  <!-- ── SUBMÓDULOS MODULARES DE SCRIPTS (CARGA EN TIEMPO DE EJECUCIÓN) ── -->
+  <?!= include('1.2.1 StoreExplorer_core'); ?>
+  <?!= include('1.2.2 StoreExplorer_polygons'); ?>
+  <?!= include('1.2.3 StoreExplorer_rings'); ?>
+  <?!= include('1.2.4 StoreExplorer_grid'); ?>
+  <?!= include('1.2.5 StoreExplorer_heatmap'); ?>
+  <?!= include('1.2.6 StoreExplorer_tools'); ?>
 
   <script>
     (function() {
       var c = document.getElementById('live-debug-content');
       if (!c) return;
 
-      var currentScriptEl = document.currentScript;
-      var scripts = Array.from(document.querySelectorAll('script'));
-      var largeScript = scripts.find(function(s) {
-        return s !== currentScriptEl && s.textContent && (s.textContent.includes('function bootstrapStoreExplorer') || s.textContent.includes('var COMBOBOX_ITEMS'));
-      });
-
       var d = document.createElement('div');
       var now = new Date().toTimeString().split(' ')[0];
 
       if (typeof bootstrapStoreExplorer === 'function') {
         d.style.color = '#10b981';
-        d.textContent = '[' + now + '] [OK] Script 1.2 StoreExplorer_scripts detectado y activo en memoria.';
-      } else if (largeScript) {
-        d.style.color = '#ef4444';
-        d.style.fontWeight = 'bold';
-        var sLines = largeScript.textContent.split('\n');
-        d.textContent = '[' + now + '] [ERROR EVALUACIÓN JS] Script descargado (' + largeScript.textContent.length + ' chars, ' + sLines.length + ' líneas) pero bootstrapStoreExplorer no se ejecutó. ' + ((window.__EARLY_ERRORS__ && window.__EARLY_ERRORS__[0]) || '');
+        d.textContent = '[' + now + '] [OK] Submódulos 1.2.1 - 1.2.6 cargados y activos en memoria.';
       } else {
         d.style.color = '#ef4444';
         d.style.fontWeight = 'bold';
-        d.textContent = '[' + now + '] [ERROR DE ARCHIVO EN APPS SCRIPT] El archivo "1.2 StoreExplorer_scripts" NO fue incluido por Google Apps Script. Verificá en el editor de Apps Script (panel izquierdo) que exista el archivo "1.2 StoreExplorer_scripts" y que hayas copiado y pegado su contenido.';
+        d.textContent = '[' + now + '] [ERROR EVALUACIÓN JS] Uno o más submódulos fallaron al inicializarse. Verificá que los 6 archivos 1.2.1 a 1.2.6 existan en Apps Script.';
       }
       c.appendChild(d);
     })();
