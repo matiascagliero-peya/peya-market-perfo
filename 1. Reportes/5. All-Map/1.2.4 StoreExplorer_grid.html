@@ -213,6 +213,9 @@
     var gridNumberMarkers = [];
 
     function clearGridPolygons() {
+      lastGridNumbersVisibleState = null;
+      lastGridStrokeW = null;
+      lastGridStrokeOp = null;
       gridPolygons.forEach(p => {
         if (p) {
           p.setMap(null);
@@ -346,18 +349,14 @@
 
     function toggleGridNumbersVisibility(hideNumbers) {
       isGridNumbersHidden = Boolean(hideNumbers);
-      gridNumberMarkers.forEach(m => {
-        if (m) {
-          if (isGridNumbersHidden) {
-            m.setVisible(false);
-          }
-        }
-      });
-      if (!isGridNumbersHidden) {
-        updateGridLevelOfDetail();
-      }
+      lastGridNumbersVisibleState = null;
+      updateGridLevelOfDetail();
       showToast(isGridNumbersHidden ? 'Números ocultos: solo mapa de calor de cuadrantes' : 'Números de cuadrantes visibles', 'info');
     }
+
+    let lastGridNumbersVisibleState = null;
+    let lastGridStrokeW = null;
+    let lastGridStrokeOp = null;
 
     function updateGridLevelOfDetail(zoom = null) {
       if (!isGridVisible || gridPolygons.length === 0) return;
@@ -366,15 +365,21 @@
       const isMicroCuadra = (gridDivisionCount === 'manzanas' || parseInt(gridDivisionCount, 10) >= 32);
 
       // 1. Visibilidad de los números de usuarios:
-      // Si el checkbox de ocultar números está marcado, no mostrar números.
-      // Si está desmarcado, mostrarlos SIEMPRE (desde zoom >= 8 para ciudades completas)
-      const showNumbers = isGridNumbersHidden ? false : (z >= 8);
+      // MANDATO DEL USUARIO: Al alejarse, los números del centro deben DESAPARECER por completo
+      // para evitar que se amontonen y que se congele el mapa.
+      // - Para 32x32 o manzanas: sólo visibles a zoom >= 15 (a nivel de calle)
+      // - Para cuadrículas más grandes (16x16 o menos): visibles a zoom >= 14
+      // - Al alejarse (z < 15): se apagan todos de inmediato para rendimiento ultra fluido a 60 FPS
+      const minZoomForNumbers = isMicroCuadra ? 15 : 14;
+      const showNumbers = isGridNumbersHidden ? false : (z >= minZoomForNumbers);
 
-      gridNumberMarkers.forEach(m => {
-        if (m) {
-          m.setVisible(showNumbers);
+      if (showNumbers !== lastGridNumbersVisibleState) {
+        lastGridNumbersVisibleState = showNumbers;
+        for (let i = 0; i < gridNumberMarkers.length; i++) {
+          const m = gridNumberMarkers[i];
+          if (m) m.setVisible(showNumbers);
         }
-      });
+      }
 
       // 2. Grosor y opacidad del trazo:
       // Al alejarse en micro-cuadras (z <= 14), QUITAR EL BORDE (strokeWeight: 0)
@@ -413,14 +418,19 @@
         }
       }
 
-      gridCellPolygons.forEach(p => {
-        if (p) {
-          p.setOptions({
-            strokeWeight: strokeW,
-            strokeOpacity: strokeOp
-          });
+      if (strokeW !== lastGridStrokeW || strokeOp !== lastGridStrokeOp) {
+        lastGridStrokeW = strokeW;
+        lastGridStrokeOp = strokeOp;
+        for (let i = 0; i < gridCellPolygons.length; i++) {
+          const p = gridCellPolygons[i];
+          if (p) {
+            p.setOptions({
+              strokeWeight: strokeW,
+              strokeOpacity: strokeOp
+            });
+          }
         }
-      });
+      }
     }
 
     function getGridNumberMarkerSymbol(text, strokeCol = '#06b6d4') {
@@ -695,6 +705,10 @@
                 return String(n);
               };
               const badgeLabel = formatCompactUserNumber(platformUsers);
+              const curZ = (map && map.getZoom) ? map.getZoom() : 15;
+              const minZForNum = isManzanasMode ? 15 : (N >= 32 ? 15 : 14);
+              const initialNumberVisible = (!isGridNumbersHidden && curZ >= minZForNum);
+
               const centerNumberMarker = new google.maps.Marker({
                 position: centerPt,
                 map: map,
@@ -708,7 +722,7 @@
                 },
                 clickable: false, // Deja pasar el mouse hacia el polígono para que el hover funcione siempre
                 zIndex: 9999,
-                visible: !isGridNumbersHidden
+                visible: initialNumberVisible
               });
               gridPolygons.push(centerNumberMarker);
               gridNumberMarkers.push(centerNumberMarker);
