@@ -930,6 +930,7 @@
         if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         if (hoverInfoWindow) hoverInfoWindow.close();
         if (currentDetailInfoWindow) currentDetailInfoWindow.close();
+        if (window.disputeInfoWindow) window.disputeInfoWindow.close();
       });
 
       // Ocultar tarjeta flotante cuando el mouse se mueve en el fondo del mapa (fuera de shapes)
@@ -943,6 +944,7 @@
         if (typeof hideFloatingHoverCard === 'function') {
           hideFloatingHoverCard();
         }
+        if (window.disputeInfoWindow) window.disputeInfoWindow.close();
       });
 
       map.addListener('dblclick', (e) => {

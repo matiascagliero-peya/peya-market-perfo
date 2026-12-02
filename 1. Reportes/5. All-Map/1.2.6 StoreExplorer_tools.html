@@ -2717,7 +2717,16 @@
       disputePolygons.forEach(p => p.setMap(null));
       disputePolygons = [];
       if (!map || typeof turf === 'undefined') return;
-      if (!disputeInfoWindow) disputeInfoWindow = new google.maps.InfoWindow();
+      if (!disputeInfoWindow) {
+        disputeInfoWindow = new google.maps.InfoWindow();
+        window.disputeInfoWindow = disputeInfoWindow;
+        if (map) {
+          map.addListener('click', () => {
+            if (disputeInfoWindow) disputeInfoWindow.close();
+          });
+        }
+      }
+      window.disputeInfoWindow = disputeInfoWindow;
 
       const currentMonth = getCurrentActiveMonth();
 
@@ -2797,8 +2806,11 @@
 
                 dPoly.addListener('click', function(e) {
                   disputeInfoWindow.setContent(`
-                    <div style="font-family:'Outfit',sans-serif; padding:10px 14px; font-size:12px; max-width:275px; background:var(--bg-sheet-card, #ffffff); color:var(--text-sheet-title, #0f172a); border-radius:8px;">
-                      <div style="font-size:8.5px; font-weight:800; color:#7c3aed; text-transform:uppercase; letter-spacing:0.5px;">Zona de Solapamiento (Doble Cobertura)</div>
+                    <div style="font-family:'Outfit',sans-serif; padding:10px 14px; font-size:12px; max-width:280px; background:var(--bg-sheet-card, #ffffff); color:var(--text-sheet-title, #0f172a); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.35);">
+                      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                        <div style="font-size:8.5px; font-weight:800; color:#7c3aed; text-transform:uppercase; letter-spacing:0.5px;">Zona de Solapamiento (Doble Cobertura)</div>
+                        <button type="button" onclick="if(window.disputeInfoWindow) window.disputeInfoWindow.close();" style="background:transparent; border:none; color:var(--text-sheet-muted, #94a3b8); font-size:16px; font-weight:bold; cursor:pointer; line-height:1; padding:0 2px;" title="Cerrar">&times;</button>
+                      </div>
                       <div style="font-weight:800; font-size:13px; margin-top:3px; color:var(--text-sheet-title, #0f172a);">
                         ${itemA.store.warehouse_name} vs ${itemB.store.warehouse_name}
                       </div>
