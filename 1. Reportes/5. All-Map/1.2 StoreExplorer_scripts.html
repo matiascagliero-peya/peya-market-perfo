@@ -7643,8 +7643,8 @@
 
       // 1. Visibilidad de los números de usuarios:
       // Si el checkbox de ocultar números está marcado, no mostrar números.
-      // Visibles desde zoom 10 en adelante para que se vean en ciudades completas.
-      const showNumbers = isGridNumbersHidden ? false : (z >= 10);
+      // Si está desmarcado, mostrarlos SIEMPRE (desde zoom >= 8 para ciudades completas)
+      const showNumbers = isGridNumbersHidden ? false : (z >= 8);
 
       gridNumberMarkers.forEach(m => {
         if (m) {
@@ -7699,26 +7699,25 @@
       });
     }
 
-    function createGridNumberBadgeIcon(text, strokeCol = '#06b6d4') {
+    function getGridNumberMarkerSymbol(text, strokeCol = '#06b6d4') {
       const str = String(text);
-      const width = Math.max(22, str.length * 7 + 6);
-      const height = 15;
-      const svg = `
-        <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-          <rect width="${width}" height="${height}" rx="3.5" fill="rgba(15, 23, 42, 0.78)" stroke="rgba(255, 255, 255, 0.35)" stroke-width="0.8"/>
-          <text x="${width / 2}" y="11" 
-                fill="#ffffff" 
-                font-family="'JetBrains Mono', monospace, sans-serif" 
-                font-size="9.5" 
-                font-weight="800" 
-                text-anchor="middle">${str}</text>
-        </svg>
-      `;
+      const halfW = Math.max(13, Math.round(str.length * 3.8 + 5));
+      const halfH = 8;
+      const r = 3.5;
+      const path = `M ${-halfW + r},${-halfH} L ${halfW - r},${-halfH} Q ${halfW},${-halfH} ${halfW},${-halfH + r} L ${halfW},${halfH - r} Q ${halfW},${halfH} ${halfW - r},${halfH} L ${-halfW + r},${halfH} Q ${-halfW},${halfH} ${-halfW},${halfH - r} L ${-halfW},${-halfH + r} Q ${-halfW},${-halfH} ${-halfW + r},${-halfH} Z`;
       return {
-        url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg),
-        scaledSize: new google.maps.Size(width, height),
-        anchor: new google.maps.Point(width / 2, height / 2)
+        path: path,
+        fillColor: '#0f172a',
+        fillOpacity: 0.90,
+        strokeColor: strokeCol || '#06b6d4',
+        strokeWeight: 1.2,
+        scale: 1.0,
+        anchor: new google.maps.Point(0, 0)
       };
+    }
+
+    function createGridNumberBadgeIcon(text, strokeCol = '#06b6d4') {
+      return getGridNumberMarkerSymbol(text, strokeCol);
     }
 
     function generateBaselineGridFromStoreHistory(w, flatCoords, N, minLat, maxLat, minLng, maxLng) {
@@ -8065,13 +8064,19 @@
                 return String(n);
               };
               const badgeLabel = formatCompactUserNumber(platformUsers);
-              const userBadgeIcon = createGridNumberBadgeIcon(badgeLabel, strokeCol);
               const centerNumberMarker = new google.maps.Marker({
                 position: centerPt,
                 map: map,
-                icon: userBadgeIcon,
+                icon: getGridNumberMarkerSymbol(badgeLabel, strokeCol),
+                label: {
+                  text: badgeLabel,
+                  color: '#ffffff',
+                  fontSize: '9.5px',
+                  fontWeight: '800',
+                  fontFamily: "'JetBrains Mono', monospace, sans-serif"
+                },
                 clickable: false, // Deja pasar el mouse hacia el polígono para que el hover funcione siempre
-                zIndex: 85,
+                zIndex: 9999,
                 visible: !isGridNumbersHidden
               });
               gridPolygons.push(centerNumberMarker);
