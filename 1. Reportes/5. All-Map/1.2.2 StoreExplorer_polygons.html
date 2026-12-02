@@ -435,13 +435,32 @@
                     <span style="font-size:8px; font-weight:700; color:var(--text-sheet-muted); font-family:'JetBrains Mono',monospace;">
                       ${p.orders ? p.orders.toLocaleString('es-AR') + ' órd.' : '—'}
                     </span>
-                    ${isCurrentlyDrawn ? `
-                      <span style="font-size:7.5px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); padding:1px 4px; border-radius:3px; border:1px solid rgba(16,185,129,0.35); display:inline-flex; align-items:center; gap:2px;">
-                        <span>En Mapa</span>
-                      </span>
-                    ` : (p.id ? `
-                      <button type="button" onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', '${p.id}', '${p.name.replace(/'/g, "\\'")}')" 
-                              title="Ver el shape de este partner en el mapa" 
+                    ${isCurrentlyDrawn ? (
+                      currentSelectedPartnerId ? `
+                        <button type="button" 
+                                onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', null)" 
+                                title="Deseleccionar: clic para volver a mostrar el conjunto completo de shapes"
+                                style="cursor:pointer; border:1px solid #10b981; background:rgba(16,185,129,0.18); color:#10b981; font-size:7.5px; font-weight:800; padding:1px 5px; border-radius:3px; display:inline-flex; align-items:center; gap:2px; font-family:'Outfit',sans-serif;">
+                          <span>✓ Aislado (Volver)</span>
+                        </button>
+                      ` : `
+                        <button type="button" 
+                                onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', '${p.id}', '${p.name.replace(/'/g, "\\'")}')" 
+                                onmousedown="event.stopPropagation(); previewSinglePartnerShape('${w.warehouse_id}', '${p.id}')"
+                                onmouseup="event.stopPropagation(); cancelPreviewPartnerShape('${w.warehouse_id}')"
+                                onmouseleave="event.stopPropagation(); cancelPreviewPartnerShape('${w.warehouse_id}')"
+                                title="Clic para aislar / Mantener apretado para previsualizar solo este shape"
+                                style="cursor:pointer; border:1px solid rgba(16,185,129,0.45); background:rgba(16,185,129,0.12); color:#10b981; font-size:7.5px; font-weight:800; padding:1px 5px; border-radius:3px; display:inline-flex; align-items:center; gap:2px; font-family:'Outfit',sans-serif;">
+                          <span>✓ En Mapa • Solo este</span>
+                        </button>
+                      `
+                    ) : (p.id ? `
+                      <button type="button" 
+                              onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', '${p.id}', '${p.name.replace(/'/g, "\\'")}')" 
+                              onmousedown="event.stopPropagation(); previewSinglePartnerShape('${w.warehouse_id}', '${p.id}')"
+                              onmouseup="event.stopPropagation(); cancelPreviewPartnerShape('${w.warehouse_id}')"
+                              onmouseleave="event.stopPropagation(); cancelPreviewPartnerShape('${w.warehouse_id}')"
+                              title="Ver o aislar el shape de este partner en el mapa" 
                               style="cursor:pointer; border:1px solid rgba(234,4,78,0.35); background:rgba(234,4,78,0.08); color:var(--brand-red); font-size:7.5px; font-weight:800; padding:1px 4px; border-radius:3px; display:inline-flex; align-items:center; gap:2px; font-family:'Outfit',sans-serif;">
                         Ver Shape
                       </button>
@@ -3355,27 +3374,55 @@
     }
 
     // ============================================================
-    // SELECCIÓN DE SHAPE POR PARTNER: EXACTAMENTE 1 SHAPE POR ALMACÉN
-    // Por defecto: el partner con más órdenes (Principal).
-    // Si se selecciona otro partner: se reemplaza exclusivamente por el seleccionado.
-    // Jamás se muestran dos shapes del mismo WHS al mismo tiempo.
+    // VISUALIZACIÓN MULTI-PARTNER DE WHS: SELECCIÓN INDIVIDUAL VS CONJUNTO COMPLETO
+    // Si se hace clic o se mantiene apretado un partner puntual: muestra solo ese shape.
+    // Al deseleccionarlo (o hacer clic de nuevo): vuelve a mostrar el conjunto completo de Market.
     // ============================================================
     selectedPartnerByWarehouse = selectedPartnerByWarehouse || new Map(); // warehouse_id -> partner_id
+
+    window.previewSinglePartnerShape = function(whId, partnerId) {
+      const normWhId = String(whId).trim();
+      const normPartnerId = String(partnerId).trim();
+      const entry = activePolygonsMap.get(normWhId);
+      if (!entry || !entry.subPolygons || entry.subPolygons.length <= 1) return;
+
+      const currentMonth = getCurrentActiveMonth();
+      const pData = CLIENT_MEMORY_CACHE.polygons.get(`${normWhId}__${currentMonth}`);
+      const partnersList = (pData && pData.partners_detail) ? pData.partners_detail : [];
+      const foundIdx = partnersList.findIndex(p => String(p.partner_id) === normPartnerId);
+
+      entry.subPolygons.forEach((poly, idx) => {
+        if (!poly) return;
+        if (foundIdx >= 0 && idx === foundIdx) {
+          poly.setOptions({ fillOpacity: 0.55, strokeWeight: 4.5 });
+        } else {
+          poly.setOptions({ fillOpacity: 0.04, strokeOpacity: 0.15, strokeWeight: 1.0 });
+        }
+      });
+    };
+
+    window.cancelPreviewPartnerShape = function(whId) {
+      const normWhId = String(whId).trim();
+      const entry = activePolygonsMap.get(normWhId);
+      if (!entry || !entry.subPolygons) return;
+
+      entry.subPolygons.forEach(poly => {
+        if (!poly) return;
+        poly.setOptions({ fillOpacity: 0.18, strokeOpacity: 1.0, strokeWeight: 2.2 });
+      });
+    };
 
     window.selectPartnerForWarehouse = function(whId, partnerId, partnerName) {
       const normWhId = String(whId).trim();
       const normPartnerId = partnerId ? String(partnerId).trim() : null;
 
-      // 1. Obtener coordenadas del polígono actual en pantalla para este almacén
-      const currentMonth = getCurrentActiveMonth();
-      const mapKey = `${normWhId}__${currentMonth}`;
-      const prevEntry = multiDatePolygonsMap.get(mapKey) || activePolygonsMap.get(normWhId);
-      const oldCoords = prevEntry ? prevEntry.coords : null;
-
-      if (!normPartnerId) {
+      const currentSelected = selectedPartnerByWarehouse.get(normWhId);
+      if (!normPartnerId || currentSelected === normPartnerId) {
         selectedPartnerByWarehouse.delete(normWhId);
+        showToast(`Mostrando conjunto completo de Market para ${normWhId}`, 'info');
       } else {
         selectedPartnerByWarehouse.set(normWhId, normPartnerId);
+        showToast(`Shape aislado: ${partnerName || normPartnerId}`, 'info');
       }
 
       // Si no estaba seleccionada la tienda, seleccionarla
@@ -3384,113 +3431,51 @@
         renderWarehouseCards();
       }
 
-      // 2. Obtener la nueva geometría del partner seleccionado
-      const pData = CLIENT_MEMORY_CACHE.polygons.get(mapKey);
-      let newGeojson = null;
-      let foundPartner = null;
-      if (pData) {
-        if (!normPartnerId) {
-          newGeojson = pData.geojson;
-        } else if (pData.partners_detail && pData.partners_detail.length > 0) {
-          foundPartner = pData.partners_detail.find(p => String(p.partner_id) === normPartnerId);
-          if (foundPartner) {
-            newGeojson = foundPartner.geojson || foundPartner.shape_geojson || (foundPartner.is_main ? pData.geojson : null);
-          }
+      // 1. Limpiar polígonos anteriores y sus subPolígonos en el mapa
+      const currentMonth = getCurrentActiveMonth();
+      const mapKey = `${normWhId}__${currentMonth}`;
+
+      const prevEntry = multiDatePolygonsMap.get(mapKey);
+      if (prevEntry) {
+        if (prevEntry.polygon) {
+          prevEntry.polygon.setMap(null);
+          google.maps.event.clearInstanceListeners(prevEntry.polygon);
         }
+        if (prevEntry.subPolygons && Array.isArray(prevEntry.subPolygons)) {
+          prevEntry.subPolygons.forEach(p => { if (p) { p.setMap(null); google.maps.event.clearInstanceListeners(p); } });
+        }
+        multiDatePolygonsMap.delete(mapKey);
       }
 
-      // Parseo defensivo si viene como JSON string
-      if (typeof newGeojson === 'string' && newGeojson.trim().startsWith('{')) {
-        try { newGeojson = JSON.parse(newGeojson.trim()); } catch(e) {}
+      const activeEntry = activePolygonsMap.get(normWhId);
+      if (activeEntry) {
+        if (activeEntry.polygon) {
+          activeEntry.polygon.setMap(null);
+          google.maps.event.clearInstanceListeners(activeEntry.polygon);
+        }
+        if (activeEntry.subPolygons && Array.isArray(activeEntry.subPolygons)) {
+          activeEntry.subPolygons.forEach(p => { if (p) { p.setMap(null); google.maps.event.clearInstanceListeners(p); } });
+        }
+        activePolygonsMap.delete(normWhId);
       }
 
-      let newCoords = newGeojson ? extractPolygonCoordinates(newGeojson) : null;
-      if (newCoords && Array.isArray(newCoords[0]) && Array.isArray(newCoords[0][0])) newCoords = newCoords[0];
-
-      // Limpiar parches de diferencias anteriores
+      removeBoundaryCableForWarehouse(normWhId);
       clearActiveDiffPolygons();
 
-      // Comparar si el shape es idéntico antes de modificar: si es el mismo, NO permitir cambiar
-      if (oldCoords && newCoords && oldCoords.length >= 3 && newCoords.length >= 3) {
-        const diffPatches = extractDifferencePolygons(oldCoords, newCoords);
-        if (diffPatches.length === 0) {
-          showToast(`Mismo shape (${partnerName || 'este partner'} tiene idéntica cobertura)`, 'info');
-          return;
-        }
-      }
+      // 2. Redibujar el almacén (en modo aislado si hay partnerId, o en conjunto completo si es null)
+      drawWarehousesOnMap(true);
 
-      // 3. REGLA FUNDAMENTAL: ACHICAR (o cambiar) EL POLÍGONO BASE DE INMEDIATO
-      // Si el nuevo partner tiene un shape más chico, el shape base se achica al instante sin dejar la zona vieja
-      if (prevEntry && prevEntry.polygon && newCoords && newCoords.length >= 3) {
-        if (Array.isArray(newCoords[0])) {
-          prevEntry.polygon.setPaths(newCoords);
-        } else {
-          prevEntry.polygon.setPath(newCoords);
-        }
-        prevEntry.coords = newCoords;
-        const vDef = classifyPartnerVertical(foundPartner?.partner_name || foundPartner?.business_type || partnerName);
-        prevEntry.polygon.setOptions({
-          strokeColor: vDef.color,
-          fillColor: vDef.color,
-          fillOpacity: 0.28,
-          strokeWeight: 3.0
-        });
-
-        // Actualizar de inmediato la línea del borde móvil para que siga exactamente el nuevo shape
-        createBoundaryCableForWarehouse(normWhId, newCoords, vDef.color, prevEntry.polygon);
-        startBoundaryCableAnimation();
-      } else {
-        // Si no existía, redibujar normalmente
-        multiDatePolygonsMap.delete(mapKey);
-        activePolygonsMap.delete(normWhId);
-        drawWarehousesOnMap(true);
-      }
-
-      // 4. TITILEO DE DIFERENCIAS: VERDE SI SE AGREGA, ROJO SI SE SACA
-      if (oldCoords && newCoords && oldCoords.length >= 3 && newCoords.length >= 3) {
-        const diffPatches = extractDifferencePolygons(oldCoords, newCoords);
-
-        if (diffPatches.length > 0) {
-          diffPatches.forEach(item => {
-            const patchPath = item.path || item;
-            const isAdded = (item.type === 'added');
-            const patchColor = isAdded ? '#10b981' : '#ef4444'; // Verde si se suma, Rojo si se saca
-            
-            const diffPoly = new google.maps.Polygon({
-              paths: patchPath,
-              strokeColor: patchColor,
-              strokeWeight: 3.5,
-              strokeOpacity: 1,
-              fillColor: patchColor,
-              fillOpacity: 0.45,
-              map: map,
-              zIndex: 9999,
-              clickable: false
-            });
-            activeDiffPolygons.push(diffPoly);
-            // Titilar pasando isAdded para que titile verde si se agrega y rojo si se saca
-            pulseModifiedDifferencePatch(diffPoly, isAdded, 3500);
-          });
-        }
-      } else {
-        if (normPartnerId) {
-          showToast(`Cambiando shape a: ${partnerName || normPartnerId}`, 'info');
-        } else {
-          showToast('Shape: Partner con más órdenes (Por defecto)', 'info');
-        }
-      }
-
+      // 3. Telemetría y refresco de la InfoWindow
       try {
         google.script.run.logMapsterTelemetry({
           accion: 'Cambio Partner Shape',
           pagina: 'explorer',
           tienda_o_pais: normWhId,
           mes: currentMonth,
-          detalles: partnerName || normPartnerId || 'Principal'
+          detalles: partnerName || normPartnerId || 'Conjunto Completo'
         });
       } catch(e) {}
 
-      // Si la InfoWindow está abierta para este almacén, refrescar su contenido
       if (currentDetailInfoWindow && currentDetailInfoWindow.getMap()) {
         const w = allWarehouses.find(item => String(item.warehouse_id).trim() === normWhId);
         if (w) {
