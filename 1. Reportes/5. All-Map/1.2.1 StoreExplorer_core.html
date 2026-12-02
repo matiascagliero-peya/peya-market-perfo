@@ -1242,16 +1242,19 @@
         heatmapZoomDebounceTimer = setTimeout(() => {
           if (gHeatmapLayer) {
             if (typeof gHeatmapLayer.set === 'function') {
-              const r = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(z) : 24;
-              const intensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function') ? window.getDynamicHeatmapMaxIntensity(z, currentHeatmapLayer) : 35;
+              const r = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(z) : 16;
+              const intensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function') ? window.getDynamicHeatmapMaxIntensity(z, currentHeatmapLayer) : 200;
               gHeatmapLayer.set('radius', r);
               gHeatmapLayer.set('maxIntensity', intensity);
+              if (typeof PEYA_PERCEPTUAL_GRADIENT !== 'undefined') {
+                gHeatmapLayer.set('gradient', PEYA_PERCEPTUAL_GRADIENT);
+              }
             }
             if (typeof gHeatmapLayer.draw === 'function') {
               gHeatmapLayer.draw();
             }
           }
-        }, 40);
+        }, 30);
       }
     });
 
