@@ -9366,11 +9366,19 @@
 
     function applyLoadedRealPointsToMap(rawPoints, zone) {
       window.RAW_REAL_BQ_POINTS = rawPoints;
-      const realPoints = getRealPointsForLayer(rawPoints, currentHeatmapLayer && currentHeatmapLayer !== 'none' ? currentHeatmapLayer : 'peya_maus');
+      const targetLayer = currentHeatmapLayer && currentHeatmapLayer !== 'none' ? currentHeatmapLayer : 'peya_maus';
+      const realPoints = getRealPointsForLayer(rawPoints, targetLayer);
       window.ACTIVE_REAL_BQ_POINTS = realPoints;
       window.IS_USING_REAL_BQ_HEATMAP = true;
 
+      window.logLiveDebug(`[Memoria Local] ${rawPoints.length.toLocaleString('es-AR')} domicilios leídos de memoria interna para zona "${zone ? (zone.zoneLabel || zone.key) : 'Caché'}".`, 'info');
+
       createOrUpdateHeatmapLayer(realPoints);
+
+      if (zone && zone.minLat && zone.maxLat && zone.minLng && zone.maxLng) {
+        drawCalculatedHeatmapArea(zone.minLat, zone.maxLat, zone.minLng, zone.maxLng, realPoints.length, rawPoints.length);
+        renderHeatmapCalculatedSummaryCard(zone, realPoints, rawPoints.length, '0.0', 0);
+      }
 
       const srcBadge = document.getElementById('heatmap-data-source-badge');
       if (srcBadge) {
@@ -9397,7 +9405,6 @@
       }
 
       showToast(`✓ ${rawPoints.length.toLocaleString('es-AR')} domicilios cargados desde tu memoria interna (0 MB BigQuery)`, 'success');
-      window.logLiveDebug(`[Memoria Local] ${rawPoints.length} domicilios proyectados al mapa desde memoria interna`);
       updateHeatmapMemoryStatusUI();
     }
 
@@ -10136,11 +10143,14 @@
         this.canvas.style.left = '0';
         this.canvas.style.pointerEvents = 'none';
         this.canvas.style.opacity = this.opacity;
-        this.canvas.style.zIndex = '30';
+        this.canvas.style.zIndex = '45';
         this.ctx = this.canvas.getContext('2d');
         const panes = this.getPanes();
         if (panes && panes.overlayLayer) {
           panes.overlayLayer.appendChild(this.canvas);
+          window.logLiveDebug('[CanvasHeatmap] Canvas overlay montado en panes.overlayLayer.', 'info');
+        } else {
+          window.logLiveDebug('[CanvasHeatmap ERROR] panes.overlayLayer no disponible en Google Maps', 'error');
         }
         this.draw();
       }
@@ -10228,7 +10238,12 @@
           }
         }
 
-        if (visiblePoints.length === 0) return;
+        if (visiblePoints.length === 0) {
+          window.logLiveDebug(`[CanvasHeatmap] ⚠️ 0 puntos visibles en el encuadre actual de la cámara (Total en memoria: ${len.toLocaleString('es-AR')}). Viewport: Lat [${minLat.toFixed(3)}, ${maxLat.toFixed(3)}], Lng [${minLng.toFixed(3)}, ${maxLng.toFixed(3)}]`, 'warn');
+          return;
+        }
+
+        window.logLiveDebug(`[CanvasHeatmap] Renderizando ${visiblePoints.length.toLocaleString('es-AR')} puntos en canvas (${width}x${height}px, zoom ${zoom})...`, 'info');
 
         // -------------------------------------------------------------
         // HEATMAP NORMAL CLÁSICO EQUILIBRADO (NUNCA SE SATURA EN ROJO)
@@ -10298,7 +10313,11 @@
           this.ctx.imageSmoothingEnabled = true;
           this.ctx.imageSmoothingQuality = 'high';
           this.ctx.drawImage(this.offscreenCanvas, 0, 0, width, height);
-        } catch(e) {}
+          window.logLiveDebug(`[CanvasHeatmap] ✓ Capa de calor dibujada exitosamente (${visiblePoints.length.toLocaleString('es-AR')} puntos).`, 'success');
+        } catch(e) {
+          window.logLiveDebug(`[CanvasHeatmap ERROR] Falló coloreo de píxeles: ${e.message}`, 'error');
+          console.error(e);
+        }
 
         // Actualizar la escala de densidad en la barra lateral con los puntos reales en visión
         if (visiblePoints.length > 0 && currentHeatmapLayer && currentHeatmapLayer !== 'none') {
@@ -10352,13 +10371,127 @@
   }
 
   function createOrUpdateHeatmapLayer(points, opts = {}) {
+    if (!points || !Array.isArray(points) || points.length === 0) {
+      window.logLiveDebug('[Heatmap] createOrUpdateHeatmapLayer llamado con 0 puntos.', 'warn');
+      if (gHeatmapLayer) {
+        try { gHeatmapLayer.setMap(null); } catch(e) {}
+        gHeatmapLayer = null;
+      }
+      return null;
+    }
+
+    const len = points.length;
+
+    // 1. Calcular el Bounding Box de las coordenadas de los datos
+    let pMinLat = 90, pMaxLat = -90, pMinLng = 180, pMaxLng = -180;
+    let sampleValid = 0;
+    for (let i = 0; i < len; i++) {
+      const p = points[i];
+      const pLat = Number(p.lat !== undefined ? p.lat : (p.latLng ? p.latLng.lat() : 0));
+      const pLng = Number(p.lng !== undefined ? p.lng : (p.latLng ? p.latLng.lng() : 0));
+      if (!isNaN(pLat) && !isNaN(pLng) && pLat !== 0 && pLng !== 0) {
+        if (pLat < pMinLat) pMinLat = pLat;
+        if (pLat > pMaxLat) pMaxLat = pLat;
+        if (pLng < pMinLng) pMinLng = pLng;
+        if (pLng > pMaxLng) pMaxLng = pLng;
+        sampleValid++;
+      }
+    }
+
+    window.logLiveDebug(`[Heatmap] Procesando ${len.toLocaleString('es-AR')} puntos (${sampleValid.toLocaleString('es-AR')} válidos). Bounding Box datos: Lat [${pMinLat.toFixed(3)}, ${pMaxLat.toFixed(3)}], Lng [${pMinLng.toFixed(3)}, ${pMaxLng.toFixed(3)}]`, 'info');
+
+    // 2. Verificar si hay superposición con el viewport actual de la cámara
+    if (map) {
+      const curBounds = map.getBounds();
+      const curZoom = (map.getZoom) ? map.getZoom() : 13;
+      if (curBounds) {
+        const cNE = curBounds.getNorthEast();
+        const cSW = curBounds.getSouthWest();
+        const cMinLat = cSW.lat();
+        const cMaxLat = cNE.lat();
+        const cMinLng = cSW.lng();
+        const cMaxLng = cNE.lng();
+
+        window.logLiveDebug(`[Heatmap] Cámara actual: Lat [${cMinLat.toFixed(3)}, ${cMaxLat.toFixed(3)}], Lng [${cMinLng.toFixed(3)}, ${cMaxLng.toFixed(3)}] (Zoom ${curZoom})`, 'info');
+
+        const hasOverlap = !(pMinLat > cMaxLat || pMaxLat < cMinLat || pMinLng > cMaxLng || pMaxLng < cMinLng);
+        if (!hasOverlap) {
+          window.logLiveDebug(`[Heatmap] ⚠️ AVISO: Los ${len.toLocaleString('es-AR')} puntos pertenecen a otra zona fuera de la vista actual. Re-encuadrando automáticamente sobre la zona censada...`, 'warn');
+          try {
+            const dataBounds = new google.maps.LatLngBounds(
+              new google.maps.LatLng(pMinLat, pMinLng),
+              new google.maps.LatLng(pMaxLat, pMaxLng)
+            );
+            map.fitBounds(dataBounds, 40);
+          } catch(errFit) {
+            window.logLiveDebug(`[Heatmap] Error en fitBounds: ${errFit.message}`, 'error');
+          }
+        }
+      }
+    }
+
+    // 3. PRIORIDAD 1: Usar google.maps.visualization.HeatmapLayer nativo por GPU si está disponible
+    if (typeof google !== 'undefined' && google.maps && google.maps.visualization && google.maps.visualization.HeatmapLayer) {
+      try {
+        window.logLiveDebug(`[Heatmap] Inicializando motor oficial GPU google.maps.visualization.HeatmapLayer...`, 'info');
+        
+        const mData = [];
+        for (let i = 0; i < len; i++) {
+          const pt = points[i];
+          const pLat = Number(pt.lat !== undefined ? pt.lat : (pt.latLng ? pt.latLng.lat() : 0));
+          const pLng = Number(pt.lng !== undefined ? pt.lng : (pt.latLng ? pt.latLng.lng() : 0));
+          if (!isNaN(pLat) && !isNaN(pLng) && pLat !== 0) {
+            mData.push({
+              location: pt.latLng || new google.maps.LatLng(pLat, pLng),
+              weight: Math.max(1, Math.min(30, Number(pt.rawVal !== undefined ? pt.rawVal : (pt.weight || 1))))
+            });
+          }
+        }
+
+        const currentZoom = (map && map.getZoom) ? map.getZoom() : 14;
+        const dynRadius = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(currentZoom) : 28;
+
+        if (gHeatmapLayer && !(gHeatmapLayer instanceof google.maps.visualization.HeatmapLayer)) {
+          try { gHeatmapLayer.setMap(null); } catch(e) {}
+          gHeatmapLayer = null;
+        }
+
+        if (!gHeatmapLayer) {
+          gHeatmapLayer = new google.maps.visualization.HeatmapLayer({
+            data: mData,
+            map: map,
+            radius: dynRadius,
+            opacity: currentHeatmapOpacity || 0.65,
+            dissipating: true,
+            maxIntensity: 35
+          });
+        } else {
+          gHeatmapLayer.setData(mData);
+          gHeatmapLayer.set('radius', dynRadius);
+          gHeatmapLayer.set('opacity', currentHeatmapOpacity || 0.65);
+          if (gHeatmapLayer.getMap() !== map) gHeatmapLayer.setMap(map);
+        }
+
+        window.logLiveDebug(`[Heatmap] ✓ google.maps.visualization.HeatmapLayer activo con ${mData.length.toLocaleString('es-AR')} puntos (Radio ${dynRadius}px).`, 'success');
+        return gHeatmapLayer;
+      } catch(visErr) {
+        window.logLiveDebug(`[Heatmap] Falló google.maps.visualization.HeatmapLayer: ${visErr.message}. Usando CanvasHeatmapOverlay...`, 'warn');
+      }
+    }
+
+    // 4. FALLBACK: Usar CanvasHeatmapOverlayClass
+    window.logLiveDebug(`[Heatmap] Utilizando motor CanvasHeatmapOverlay...`, 'info');
     const OverlayClass = getCanvasHeatmapOverlayClass();
-    if (!OverlayClass) return null;
+    if (!OverlayClass) {
+      window.logLiveDebug('[Heatmap] ERROR CRÍTICO: getCanvasHeatmapOverlayClass retornó null (Google Maps OverlayView no disponible)', 'error');
+      return null;
+    }
+
     if (!gHeatmapLayer || !(gHeatmapLayer instanceof OverlayClass)) {
       if (gHeatmapLayer) {
         try { gHeatmapLayer.setMap(null); } catch(e) {}
       }
-      gHeatmapLayer = new OverlayClass(points, Object.assign({ opacity: currentHeatmapOpacity, map: map }, opts));
+      gHeatmapLayer = new OverlayClass(points, Object.assign({ opacity: currentHeatmapOpacity || 0.75, map: map }, opts));
       gHeatmapLayer.setMap(map);
     } else {
       gHeatmapLayer.setPoints(points);
