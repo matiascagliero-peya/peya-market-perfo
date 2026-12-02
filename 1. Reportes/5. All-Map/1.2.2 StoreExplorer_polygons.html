@@ -3786,7 +3786,7 @@
           activePartner: activePartnerObj,
           coverageAreaKm2: activeAreaKm2
         });
-        createBoundaryCableForWarehouse(pId, coords, (colorDef && colorDef.stroke) ? colorDef.stroke : '#ea044e', mainPolygon);
+        createBoundaryCableForWarehouse(pId, coords, (colorDef && colorDef.stroke) ? colorDef.stroke : '#ea044e', (subPolygons && subPolygons.length > 0) ? subPolygons : mainPolygon);
       }
     }
 
@@ -3842,58 +3842,19 @@
       return sym;
     }
 
-    function getPathsFromPolygonOrCoords(polygon, coords) {
+    function getPathsFromPolygonOrCoords(polygonOrList, coords) {
       const resultPaths = [];
 
-      // 1. Extraer directamente desde la instancia Polygon de Google Maps si existe
-      if (polygon && typeof polygon.getPaths === 'function') {
-        try {
-          const pathsArr = polygon.getPaths();
-          if (pathsArr && pathsArr.getLength && pathsArr.getLength() > 0) {
-            for (let p = 0; p < pathsArr.getLength(); p++) {
-              const gPath = pathsArr.getAt(p);
-              if (gPath && gPath.getLength && gPath.getLength() >= 3) {
-                const arr = [];
-                for (let i = 0; i < gPath.getLength(); i++) {
-                  const pt = gPath.getAt(i);
-                  arr.push({ lat: pt.lat(), lng: pt.lng() });
-                }
-                if (arr.length >= 3) {
-                  const first = arr[0];
-                  const last = arr[arr.length - 1];
-                  if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
-                    arr.push({ lat: first.lat, lng: first.lng });
-                  }
-                  resultPaths.push(arr);
-                }
-              }
-            }
-            if (resultPaths.length > 0) return resultPaths;
-          }
-        } catch(e) {}
-      } else if (polygon && typeof polygon.getPath === 'function') {
-        try {
-          const gPath = polygon.getPath();
-          if (gPath && gPath.getLength && gPath.getLength() >= 3) {
-            const arr = [];
-            for (let i = 0; i < gPath.getLength(); i++) {
-              const pt = gPath.getAt(i);
-              arr.push({ lat: pt.lat(), lng: pt.lng() });
-            }
-            if (arr.length >= 3) {
-              const first = arr[0];
-              const last = arr[arr.length - 1];
-              if (Math.abs(first.lat - last.lat) > 0.000001 || Math.abs(first.lng - last.lng) > 0.000001) {
-                arr.push({ lat: first.lat, lng: first.lng });
-              }
-              resultPaths.push(arr);
-              return resultPaths;
-            }
-          }
-        } catch(e) {}
-      }
-
       function cleanSingleRing(raw) {
+        if (!raw) return null;
+        if (typeof raw.getLength === 'function') {
+          const arr = [];
+          for (let i = 0; i < raw.getLength(); i++) {
+            const pt = raw.getAt(i);
+            if (pt) arr.push({ lat: typeof pt.lat === 'function' ? pt.lat() : Number(pt.lat), lng: typeof pt.lng === 'function' ? pt.lng() : Number(pt.lng) });
+          }
+          return cleanSingleRing(arr);
+        }
         if (!Array.isArray(raw) || raw.length < 3) return null;
         const path = [];
         raw.forEach(pt => {
@@ -3931,19 +3892,49 @@
         return null;
       }
 
-      if (!coords) return [];
-
-      // Si coords es un array de anillos [ [pt1, ...], [pt2, ...] ]
-      if (Array.isArray(coords) && coords.length > 0 && Array.isArray(coords[0]) && !(typeof coords[0][0] === 'number' && coords[0].length === 2)) {
-        coords.forEach(ring => {
-          const cleaned = cleanSingleRing(ring);
-          if (cleaned) resultPaths.push(cleaned);
+      // 1. Si se pasó una lista de sub-polígonos (MultiPolygon / Multi-Market)
+      if (Array.isArray(polygonOrList) && polygonOrList.length > 0 && polygonOrList[0] && typeof polygonOrList[0].getPath === 'function') {
+        polygonOrList.forEach(p => {
+          if (p && typeof p.getPath === 'function') {
+            const c = cleanSingleRing(p.getPath());
+            if (c) resultPaths.push(c);
+          }
         });
         if (resultPaths.length > 0) return resultPaths;
       }
 
-      const single = cleanSingleRing(coords);
-      if (single) resultPaths.push(single);
+      // 2. Extraer desde coords (admite arrays anidados de Multi-Shapes y anillos)
+      if (Array.isArray(coords) && coords.length > 0) {
+        if (Array.isArray(coords[0]) && !(typeof coords[0][0] === 'number' && coords[0].length === 2)) {
+          coords.forEach(ring => {
+            const cleaned = cleanSingleRing(ring);
+            if (cleaned) resultPaths.push(cleaned);
+          });
+          if (resultPaths.length > 0) return resultPaths;
+        }
+        const single = cleanSingleRing(coords);
+        if (single) resultPaths.push(single);
+        if (resultPaths.length > 0) return resultPaths;
+      }
+
+      // 3. Fallback desde polygon único de Google Maps
+      if (polygonOrList && typeof polygonOrList.getPaths === 'function') {
+        try {
+          const pathsArr = polygonOrList.getPaths();
+          if (pathsArr && pathsArr.getLength && pathsArr.getLength() > 0) {
+            for (let p = 0; p < pathsArr.getLength(); p++) {
+              const c = cleanSingleRing(pathsArr.getAt(p));
+              if (c) resultPaths.push(c);
+            }
+            if (resultPaths.length > 0) return resultPaths;
+          }
+        } catch(e) {}
+      } else if (polygonOrList && typeof polygonOrList.getPath === 'function') {
+        try {
+          const c = cleanSingleRing(polygonOrList.getPath());
+          if (c) resultPaths.push(c);
+        } catch(e) {}
+      }
 
       return resultPaths;
     }
