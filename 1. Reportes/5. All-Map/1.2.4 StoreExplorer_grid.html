@@ -382,22 +382,27 @@
       }
 
       // 2. Grosor y opacidad del trazo:
-      // Al alejarse en micro-cuadras (z <= 14), QUITAR EL BORDE (strokeWeight: 0)
-      // para que se aprecie una superficie suave y no una malla negra horrible saturada
+      // Mantener SIEMPRE visible el reticulado de cuadrantes para que el usuario pueda ver el tamaño
+      // de las celdas antes de calcular, sin saturar la vista
       let strokeW = 1.0;
-      let strokeOp = 0.80;
+      let strokeOp = 0.70;
 
       if (isMicroCuadra) {
         if (z >= 16) {
-          strokeW = 0.75;
-          strokeOp = 0.75;
+          strokeW = 1.0;
+          strokeOp = 0.80;
         } else if (z === 15) {
-          strokeW = 0.40;
-          strokeOp = 0.40;
+          strokeW = 0.8;
+          strokeOp = 0.70;
+        } else if (z === 14) {
+          strokeW = 0.6;
+          strokeOp = 0.60;
+        } else if (z === 13) {
+          strokeW = 0.5;
+          strokeOp = 0.50;
         } else {
-          // De lejos: CERO borde para que no se vea feo ni empastado
-          strokeW = 0;
-          strokeOp = 0;
+          strokeW = 0.4;
+          strokeOp = 0.40;
         }
       } else {
         if (z >= 16) {
@@ -410,11 +415,11 @@
           strokeW = 0.80;
           strokeOp = 0.70;
         } else if (z === 13) {
-          strokeW = 0.40;
-          strokeOp = 0.35;
+          strokeW = 0.60;
+          strokeOp = 0.55;
         } else {
-          strokeW = 0;
-          strokeOp = 0;
+          strokeW = 0.45;
+          strokeOp = 0.45;
         }
       }
 
@@ -475,6 +480,7 @@
 
         // Aplanar y normalizar coordenadas (admite funciones lat/lng, números y MultiPolígonos anidados)
         let flatCoords = [];
+        let separatedRings = [];
         const rawCoords = entry.coords;
 
         function getNumLat(pt) {
@@ -491,20 +497,33 @@
           return isNaN(v) ? NaN : v;
         }
 
-        function collectAllPoints(val) {
-          if (!val) return;
-          if (Array.isArray(val)) {
-            val.forEach(item => collectAllPoints(item));
-          } else {
-            const lat = getNumLat(val);
-            const lng = getNumLng(val);
-            if (!isNaN(lat) && !isNaN(lng)) {
-              flatCoords.push({ lat, lng });
+        function cleanRing(arr) {
+          if (!Array.isArray(arr)) return [];
+          const res = [];
+          arr.forEach(pt => {
+            const lat = getNumLat(pt);
+            const lng = getNumLng(pt);
+            if (!isNaN(lat) && !isNaN(lng)) res.push({ lat, lng });
+          });
+          return res;
+        }
+
+        if (Array.isArray(rawCoords) && rawCoords.length > 0 && Array.isArray(rawCoords[0])) {
+          rawCoords.forEach(ring => {
+            const cleaned = cleanRing(ring);
+            if (cleaned.length >= 3) {
+              separatedRings.push(cleaned);
+              cleaned.forEach(pt => flatCoords.push(pt));
             }
+          });
+        } else {
+          const cleaned = cleanRing(rawCoords);
+          if (cleaned.length >= 3) {
+            separatedRings.push(cleaned);
+            flatCoords = cleaned;
           }
         }
 
-        collectAllPoints(rawCoords);
         if (flatCoords.length < 3) return;
 
         let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
@@ -617,14 +636,24 @@
               { lat: sLat, lng: eLng }
             ];
 
-            // ── COMPROBACIÓN ULTRA-RÁPIDA POR RAY-CASTING ──
-            let isInside = false;
+            // ── COMPROBACIÓN ULTRA-RÁPIDA POR RAY-CASTING POR ANILLO ──
+            function isPointInRing(lat, lng, ring) {
+              let inside = false;
+              for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                const xi = ring[i].lng, yi = ring[i].lat;
+                const xj = ring[j].lng, yj = ring[j].lat;
+                const intersect = ((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi);
+                if (intersect) inside = !inside;
+              }
+              return inside;
+            }
 
-            for (let i = 0, j = flatCoords.length - 1; i < flatCoords.length; j = i++) {
-              const xi = flatCoords[i].lng, yi = flatCoords[i].lat;
-              const xj = flatCoords[j].lng, yj = flatCoords[j].lat;
-              const intersect = ((yi > cLat) !== (yj > cLat)) && (cLng < (xj - xi) * (cLat - yi) / (yj - yi) + xi);
-              if (intersect) isInside = !isInside;
+            let isInside = false;
+            for (let k = 0; k < separatedRings.length; k++) {
+              if (isPointInRing(cLat, cLng, separatedRings[k])) {
+                isInside = true;
+                break;
+              }
             }
 
             // MANDATO ESTRICTO: Limitar los recuadros HASTA la línea que termina el shape (nada afuera)
@@ -656,16 +685,17 @@
             const plusUsers = hasUserData ? Number(cellUserData.plus_users || 0) : 0;
 
             // Colorimetría de Cuadrantes basada estrictamente en PLATFORM MAUS (usuarios totales de la app en la celda)
+            // Si la celda está vacía (previa a calcular en BQ): mostrar reticulado cian nítido para ver el tamaño
             let strokeCol = '#06b6d4';
             let fillCol = '#06b6d4';
-            let baseFillOpacity = 0.08;
+            let baseFillOpacity = 0.12; // Relleno cian visible para ver el tamaño previo a cargar
 
             if (hasUserData) {
               const ratio = maxPlatformUsers > 0 ? (platformUsers / maxPlatformUsers) : 0;
               if (platformUsers === 0) {
                 strokeCol = '#94a3b8';
                 fillCol = '#94a3b8';
-                baseFillOpacity = 0.06;
+                baseFillOpacity = 0.08;
               } else if (ratio < 0.25) {
                 strokeCol = '#0284c7';
                 fillCol = '#0284c7';
@@ -689,7 +719,7 @@
               paths: clippedPath,
               strokeColor: strokeCol,
               strokeWeight: hasUserData ? 1.5 : 1.2,
-              strokeOpacity: 0.90,
+              strokeOpacity: hasUserData ? 0.90 : 0.75,
               fillColor: fillCol,
               fillOpacity: baseFillOpacity,
               map: map,
