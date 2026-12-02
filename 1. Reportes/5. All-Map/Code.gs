@@ -1376,6 +1376,133 @@ function estimateGridUsersBytes(params) {
   }
 }
 
+// ============================================================
+// PERSISTENCIA COMPARTIDA EN GOOGLE SHEETS (4. Grid Data)
+// Permite que cuando una persona calcule cuadrantes en BigQuery,
+// queden guardados en Google Sheets por 30 días para todos los usuarios (0 MB BQ)
+// ============================================================
+const WHS_GRID_SHEET_NAME = '4. Grid Data';
+
+function getOrInitGridDataSheet(ss) {
+  let sheet = ss.getSheetByName(WHS_GRID_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(WHS_GRID_SHEET_NAME);
+    const headers = [
+      'warehouse_id', 'month_date', 'grid_divisions', 'cell_id', 
+      'peya_users', 'dmart_users', 'plus_users', 'total_orders', 
+      'total_gmv', 'penetration_pct', 'frequency', 'afv', 
+      'avg_dt', 'created_at'
+    ];
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+    sheet.getRange('A1:N1').setBackground('#0f172a').setFontColor('#ffffff').setFontWeight('bold');
+  }
+  return sheet;
+}
+
+function fetchGridCellsFromSheet(warehouseIds, monthDate, gridDivisions) {
+  try {
+    const values = safeGetSheetValues(WHS_SPREADSHEET_ID, WHS_GRID_SHEET_NAME, 'A:N');
+    if (!values || values.length <= 1) return null;
+
+    const targetWhs = new Set(warehouseIds.map(id => String(id).trim().toLowerCase()));
+    const targetMonth = normalizeDateStr(monthDate);
+    const targetDiv = String(gridDivisions || 32);
+    const now = Date.now();
+    const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+    const cellsData = {};
+    let foundCount = 0;
+
+    for (let r = 1; r < values.length; r++) {
+      const row = values[r];
+      const whId = String(row[0] || '').trim().toLowerCase();
+      const mDate = normalizeDateStr(row[1]);
+      const div = String(row[2] || '');
+      const createdAt = new Date(row[13]).getTime();
+
+      // Verificar vigencia de 30 días
+      if (!isNaN(createdAt) && (now - createdAt > THIRTY_DAYS_MS)) {
+        continue;
+      }
+
+      if (targetWhs.has(whId) && mDate === targetMonth && (!targetDiv || div === targetDiv)) {
+        const cellId = String(row[3] || '').trim();
+        if (cellId) {
+          cellsData[cellId] = {
+            total_users: Number(row[4]) || 0,
+            peya_users: Number(row[4]) || 0,
+            dmart_users: Number(row[5]) || 0,
+            plus_users: Number(row[6]) || 0,
+            total_orders: Number(row[7]) || 0,
+            total_gmv: Number(row[8]) || 0,
+            penetration_pct: row[9] || '—',
+            frequency: row[10] || '—',
+            afv: row[11] || '—',
+            avg_dt: row[12] || '—'
+          };
+          foundCount++;
+        }
+      }
+    }
+
+    return foundCount > 0 ? cellsData : null;
+  } catch(e) {
+    console.warn('[Grid Data Sheet Read Error]:', e);
+    return null;
+  }
+}
+
+function saveGridCellsToSheet(cellsData, warehouseIds, monthDate, gridDivisions) {
+  try {
+    const ss = SpreadsheetApp.openById(WHS_SPREADSHEET_ID);
+    const sheet = getOrInitGridDataSheet(ss);
+    const targetMonth = normalizeDateStr(monthDate);
+    const targetDiv = String(gridDivisions || 32);
+    const nowStr = new Date().toISOString();
+
+    const rowsToAppend = [];
+    Object.entries(cellsData).forEach(([cellId, d]) => {
+      let whId = warehouseIds[0];
+      if (cellId.includes('__')) {
+        whId = cellId.split('__')[0];
+      }
+      rowsToAppend.push([
+        whId,
+        targetMonth,
+        targetDiv,
+        cellId,
+        d.peya_users || d.total_users || 0,
+        d.dmart_users || 0,
+        d.plus_users || 0,
+        d.total_orders || 0,
+        d.total_gmv || 0,
+        d.penetration_pct || '—',
+        d.frequency || '—',
+        d.afv || '—',
+        d.avg_dt || '—',
+        nowStr
+      ]);
+    });
+
+    if (rowsToAppend.length > 0) {
+      const lastRow = sheet.getLastRow();
+      sheet.getRange(lastRow + 1, 1, rowsToAppend.length, rowsToAppend[0].length).setValues(rowsToAppend);
+      console.log(`[Grid Data Sheet] Guardadas ${rowsToAppend.length} celdas en "${WHS_GRID_SHEET_NAME}"`);
+    }
+  } catch(e) {
+    console.warn('[Grid Data Sheet Save Error]:', e);
+  }
+}
+
+function getSharedGridData(warehouseIds, monthDate, gridDivisions) {
+  const data = fetchGridCellsFromSheet(warehouseIds, monthDate, gridDivisions);
+  return {
+    success: Boolean(data && Object.keys(data).length > 0),
+    cellsData: data || {}
+  };
+}
+
 /**
  * Endpoint on-demand: Calcula usuarios únicos y usuarios Plus dentro de cada recuadro (cuadrante)
  * utilizando la tabla particionada qc_coverage_customer_location en BigQuery.
@@ -1389,6 +1516,20 @@ function calculateUsersInGridCells(params) {
   const normMonth = normalizeDateStr(params.month_date) || '2026-09-01';
   const countryId = params.country_id ? parseInt(params.country_id, 10) : null;
   const countryCode = params.country_code ? String(params.country_code).trim().toLowerCase() : null;
+
+  // 1. COMPROBACIÓN EN HOJA COMPARTIDA "4. Grid Data" DE GOOGLE SHEETS
+  // Si ya fue calculado por otro usuario en los últimos 30 días, responder al instante (0 MB BigQuery)
+  const sheetCached = fetchGridCellsFromSheet(params.warehouse_ids || [], normMonth, params.grid_divisions || 32);
+  if (sheetCached) {
+    console.log('[Grid Data] Retornando datos cacheados en Google Sheets (0 MB BQ)');
+    return {
+      success: true,
+      cellsData: sheetCached,
+      fromSheet: true,
+      bytesProcessed: 0,
+      monthBytesProcessed: getMonthlyBigQueryBytes()
+    };
+  }
 
   // Armar CTE con las celdas
   const unionLines = params.cells.map(c => {
@@ -1547,6 +1688,13 @@ function calculateUsersInGridCells(params) {
         cpo_afv_pct: cellCpoAfv
       };
     });
+
+    // Guardar automáticamente en Google Sheets ("4. Grid Data") con vigencia de 30 días
+    try {
+      saveGridCellsToSheet(cellsData, params.warehouse_ids || [], normMonth, params.grid_divisions || 32);
+    } catch(eSaveSheet) {
+      console.warn('[Grid Data] Error al guardar en Sheets:', eSaveSheet);
+    }
 
     return {
       success: true,

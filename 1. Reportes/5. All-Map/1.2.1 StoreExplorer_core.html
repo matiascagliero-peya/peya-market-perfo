@@ -1100,18 +1100,20 @@
 
     function getCorrectedClickLatLng(e) {
       if (!e) return null;
-      const zoomFactor = parseFloat(document.body.style.zoom) || 1.0;
-      if (Math.abs(zoomFactor - 1.0) < 0.01 || !e.domEvent || !window.mapOverlayProjection) {
+      if (!e.domEvent || !window.mapOverlayProjection) {
         return e.latLng;
       }
       try {
         const mapDiv = map.getDiv();
         const rect = mapDiv.getBoundingClientRect();
-        const x = (e.domEvent.clientX - rect.left) / zoomFactor;
-        const y = (e.domEvent.clientY - rect.top) / zoomFactor;
-        const latLng = window.mapOverlayProjection.fromContainerPixelToLatLng(new google.maps.Point(x, y));
-        if (latLng && !isNaN(latLng.lat()) && !isNaN(latLng.lng())) {
-          return latLng;
+        if (rect.width > 0 && rect.height > 0) {
+          // Proyección sub-pixel exacta: relaciona la posición del cursor en pantalla con el tamaño interno del contenedor del mapa
+          const containerX = (e.domEvent.clientX - rect.left) * (mapDiv.clientWidth / rect.width);
+          const containerY = (e.domEvent.clientY - rect.top) * (mapDiv.clientHeight / rect.height);
+          const latLng = window.mapOverlayProjection.fromContainerPixelToLatLng(new google.maps.Point(containerX, containerY));
+          if (latLng && !isNaN(latLng.lat()) && !isNaN(latLng.lng())) {
+            return latLng;
+          }
         }
       } catch(err) {}
       return e.latLng;
@@ -1238,8 +1240,16 @@
         }
         if (heatmapZoomDebounceTimer) clearTimeout(heatmapZoomDebounceTimer);
         heatmapZoomDebounceTimer = setTimeout(() => {
-          if (gHeatmapLayer && typeof gHeatmapLayer.draw === 'function') {
-            gHeatmapLayer.draw();
+          if (gHeatmapLayer) {
+            if (typeof gHeatmapLayer.set === 'function') {
+              const r = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(z) : 24;
+              const intensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function') ? window.getDynamicHeatmapMaxIntensity(z, currentHeatmapLayer) : 35;
+              gHeatmapLayer.set('radius', r);
+              gHeatmapLayer.set('maxIntensity', intensity);
+            }
+            if (typeof gHeatmapLayer.draw === 'function') {
+              gHeatmapLayer.draw();
+            }
           }
         }, 40);
       }

@@ -559,8 +559,30 @@
 
         const cacheKey = `${normId}__${currentMonth}__${gridDivisionCount}`;
         const storeCacheKey = cacheKey;
-        // Solo datos reales provenientes del censo de BigQuery (CERO DATOS INVENTADOS)
+        // Solo datos reales provenientes del censo de BigQuery o de la hoja compartida "4. Grid Data" (CERO DATOS INVENTADOS)
         let usersMap = gridUsersDataCache.get(cacheKey) || null;
+
+        // Si no está en caché local, buscar en la hoja compartida de Google Sheets
+        window.GRID_FETCHING_STORES = window.GRID_FETCHING_STORES || new Set();
+        if (!usersMap && !window.GRID_FETCHING_STORES.has(normId)) {
+          window.GRID_FETCHING_STORES.add(normId);
+          if (typeof google !== 'undefined' && google.script && google.script.run && typeof google.script.run.getSharedGridData === 'function') {
+            google.script.run
+              .withSuccessHandler(function(res) {
+                window.GRID_FETCHING_STORES.delete(normId);
+                if (res && res.success && res.cellsData && Object.keys(res.cellsData).length > 0) {
+                  gridUsersDataCache.set(storeCacheKey, res.cellsData);
+                  persistGridUsersDataCache();
+                  drawGridOnMap();
+                  showToast(`Cuadrantes compartidos cargados desde Google Sheets para ${normId} (0 MB BQ)`, 'success');
+                }
+              })
+              .withFailureHandler(function() {
+                window.GRID_FETCHING_STORES.delete(normId);
+              })
+              .getSharedGridData([normId], currentMonth, gridDivisionCount);
+          }
+        }
 
         // Escala de calor basada estrictamente en PLATFORM MAUS (densidad total de usuarios de la app en la celda)
         let maxPlatformUsers = 0;
@@ -808,6 +830,27 @@
               const cardTitleCol = isDark ? '#f8fafc' : '#0f172a';
               const cardMutedCol = isDark ? '#94a3b8' : '#64748b';
               const cardBorderCol = isDark ? 'rgba(255,255,255,0.18)' : strokeCol;
+
+              const isFetchingThisStore = window.GRID_FETCHING_STORES && window.GRID_FETCHING_STORES.has(normId);
+              if (!hasData && isFetchingThisStore) {
+                const loadingHtml = `
+                  <div style="pointer-events:none; font-family:'Outfit',sans-serif; padding:12px 14px; width:270px; font-size:11px; background:${cardBg}; border-radius:8px; border:2px solid ${cardBorderCol}; box-shadow:0 12px 32px rgba(0,0,0,0.55);">
+                    <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
+                      <span class="mini-spinner" style="width:14px; height:14px; border:2.5px solid rgba(6,182,212,0.25); border-top-color:#06b6d4; border-radius:50%; animation:spin 0.8s linear infinite; display:inline-block;"></span>
+                      <span style="font-weight:800; font-size:12.5px; color:${cardTitleCol};">Cargando cuadrantes compartidos...</span>
+                    </div>
+                    <div style="font-size:11px; color:${cardMutedCol}; line-height:1.4;">
+                      Buscando censo histórico en Google Sheets (4. Grid Data)...
+                    </div>
+                  </div>
+                `;
+                const clientX = (e && e.domEvent && e.domEvent.clientX) ? e.domEvent.clientX : lastMouseClientX;
+                const clientY = (e && e.domEvent && e.domEvent.clientY) ? e.domEvent.clientY : lastMouseClientY;
+                if (typeof showFloatingHoverCard === 'function') {
+                  showFloatingHoverCard(loadingHtml, clientX, clientY);
+                }
+                return;
+              }
 
               const cellTitle = isManzanasMode 
                 ? `Manzana Urbana ${cellCode} (~100m)`

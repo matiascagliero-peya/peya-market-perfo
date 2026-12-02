@@ -3,20 +3,46 @@
     // ============================================================
     function getDynamicHeatmapRadius(zoom) {
       const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
-      if (z <= 10) return 24;
-      if (z === 11) return 32;
-      if (z === 12) return 46;
-      if (z === 13) return 68;
-      if (z === 14) return 96;
-      if (z === 15) return 140;
-      if (z === 16) return 210;
-      if (z === 17) return 300;
-      return 400;
+      if (z <= 10) return 12;
+      if (z === 11) return 15;
+      if (z === 12) return 18;
+      if (z === 13) return 22;
+      if (z === 14) return 28;
+      if (z === 15) return 34;
+      if (z === 16) return 42;
+      if (z === 17) return 52;
+      return 64;
     }
 
+    function getDynamicHeatmapMaxIntensity(zoom, layerType = 'peya_maus', pointCount = 1000) {
+      const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
+      let base = 25;
+      if (layerType === 'orders') base = 18;
+      else if (layerType === 'dmart_maus') base = 16;
+      else if (layerType === 'penetration') base = 35;
+      else if (layerType === 'frequency') base = 22;
+
+      // Al alejarse, la acumulación espacial de puntos se multiplica por 4 por cada nivel de zoom
+      // Ajustamos maxIntensity exponencialmente para que la densidad del 70% se destaque en tonos cálidos y no sature en rojo
+      const zoomDiff = Math.max(0, 15 - z);
+      const intensity = Math.round(base * Math.pow(1.85, zoomDiff));
+      return Math.min(650, Math.max(15, intensity));
+    }
+
+    // Gradiente perceptual calibrado: el 70% de usuarios resalta en dorado/ámbar cálido,
+    // la periferia en cian/esmeralda y solo los picos máximos del 10-15% en rojo PeYa y magenta
+    const PEYA_PERCEPTUAL_GRADIENT = [
+      'rgba(15, 23, 42, 0)',       // 0%: Transparente
+      'rgba(14, 165, 233, 0.45)',  // 15%: Cian Suave (Bordes y periferia)
+      'rgba(16, 185, 129, 0.75)',  // 40%: Verde Esmeralda (Densidad moderada)
+      'rgba(245, 158, 11, 0.90)',  // 70%: Ámbar Dorado Luminoso (Zonas con el 70% de usuarios)
+      'rgba(234, 4, 78, 0.96)',    // 88%: Rojo PeYa (Alta densidad)
+      'rgba(190, 0, 110, 1.0)'     // 100%: Magenta Profundo (Hotspots extremos)
+    ];
+
     gHeatmapLayer = gHeatmapLayer || null;
-    currentHeatmapRadius = currentHeatmapRadius || 36;
-    currentHeatmapOpacity = currentHeatmapOpacity || 0.55;
+    currentHeatmapRadius = currentHeatmapRadius || 28;
+    currentHeatmapOpacity = currentHeatmapOpacity || 0.60;
 
     const HEATMAP_METRIC_LABELS = {
       peya_maus: '1. Platform MAUs (Platform users total)',
@@ -28,8 +54,9 @@
       afv: '7. AFV (net sales / Confirmed orders)',
       late_orders: '8. Late Orders %',
       orders: '9. Confirmed Orders',
-      gmv_dmart: '10. GMV Dmarts',
-      cpo: '11. Rider CPO Dmarts ($ costo de envío)'
+      frequency: '10. Frecuencia Mensual (Órdenes / Comprador)',
+      gmv_dmart: '11. GMV Dmarts',
+      cpo: '12. Rider CPO Dmarts ($ costo de envío)'
     };
 
     function updateHeatmapVerificationUI(isActive, libStatus, pointsCount, metricLabel) {
@@ -1093,18 +1120,27 @@
         if (type === 'orders') {
           rawVal = Number(pt.dmart_orders) || 0;
           if (rawVal <= 0) continue; // Si no tiene órdenes, NO emite calor en el mapa de pedidos
-          weight = Math.max(1, Math.min(25, rawVal));
+          weight = Math.max(1, Math.min(60, Math.round(rawVal * 2.0)));
         } else if (type === 'dmart_maus') {
           rawVal = Number(pt.dmart_users) || 0;
           if (rawVal <= 0) continue; // Si no es comprador D-Mart, NO emite calor en el mapa de compradores
-          weight = Math.max(1, Math.min(25, rawVal));
-        } else if (type === 'covered_maus') {
-          rawVal = Number(pt.peya_users) || 1;
-          weight = Math.max(1, Math.min(25, rawVal));
+          weight = Math.max(1, Math.min(50, Math.round(rawVal * 2.5)));
+        } else if (type === 'penetration') {
+          const pu = Number(pt.peya_users) || 1;
+          const du = Number(pt.dmart_users) || 0;
+          rawVal = pu > 0 ? Number(((du / pu) * 100).toFixed(1)) : 0;
+          if (rawVal <= 0) continue;
+          weight = Math.max(1, Math.min(100, Math.round(rawVal)));
+        } else if (type === 'frequency') {
+          const ords = Number(pt.dmart_orders) || 0;
+          const du = Number(pt.dmart_users) || 0;
+          rawVal = du > 0 ? Number((ords / du).toFixed(1)) : 0;
+          if (rawVal <= 0) continue;
+          weight = Math.max(1, Math.min(60, Math.round(rawVal * 6)));
         } else {
-          // peya_maus (Platform MAUs por defecto)
+          // peya_maus / covered_maus (Platform MAUs por defecto)
           rawVal = Number(pt.peya_users) || 1;
-          weight = Math.max(1, Math.min(25, rawVal));
+          weight = Math.max(1, Math.min(40, rawVal));
         }
 
         result.push({
@@ -1422,6 +1458,13 @@
       if (HEATMAP_PROGRESSIVE_TIMER) clearTimeout(HEATMAP_PROGRESSIVE_TIMER);
       currentHeatmapLayer = layerType;
 
+      // 1. Limpieza instantánea del mapa de calor anterior para NUNCA mostrar datos viejos mientras carga
+      if (gHeatmapLayer) {
+        try { gHeatmapLayer.setMap(null); } catch(e) {}
+      }
+      clearCalculatedHeatmapAreas();
+      closeHeatmapCalculatedSummaryCard();
+
       const realBtn = document.getElementById('btn-calc-real-heatmap');
       const realPill = document.getElementById('map-heatmap-bq-pill');
       const realPillText = document.getElementById('map-heatmap-bq-pill-text');
@@ -1431,16 +1474,10 @@
       const srcBadge = document.getElementById('heatmap-data-source-badge');
 
       if (layerType === 'none') {
-        clearCalculatedHeatmapAreas();
-        closeHeatmapCalculatedSummaryCard();
         if (realBtn) realBtn.style.display = 'none';
         if (realPill) realPill.style.display = 'none';
         if (banner) banner.style.display = 'none';
-
-        if (gHeatmapLayer) {
-          try { gHeatmapLayer.setMap(null); } catch(e) {}
-          gHeatmapLayer = null;
-        }
+        gHeatmapLayer = null;
 
         updateHeatmapProgress(100);
         const pill = document.getElementById('heatmap-loading-pill');
@@ -2032,6 +2069,7 @@
 
         const currentZoom = (map && map.getZoom) ? map.getZoom() : 14;
         const dynRadius = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(currentZoom) : 28;
+        const dynIntensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function') ? window.getDynamicHeatmapMaxIntensity(currentZoom, currentHeatmapLayer, mData.length) : 35;
 
         if (gHeatmapLayer && !(gHeatmapLayer instanceof google.maps.visualization.HeatmapLayer)) {
           try { gHeatmapLayer.setMap(null); } catch(e) {}
@@ -2045,11 +2083,14 @@
             radius: dynRadius,
             opacity: currentHeatmapOpacity || 0.65,
             dissipating: true,
-            maxIntensity: 35
+            maxIntensity: dynIntensity,
+            gradient: PEYA_PERCEPTUAL_GRADIENT
           });
         } else {
           gHeatmapLayer.setData(mData);
           gHeatmapLayer.set('radius', dynRadius);
+          gHeatmapLayer.set('maxIntensity', dynIntensity);
+          gHeatmapLayer.set('gradient', PEYA_PERCEPTUAL_GRADIENT);
           gHeatmapLayer.set('opacity', currentHeatmapOpacity || 0.65);
           if (gHeatmapLayer.getMap() !== map) gHeatmapLayer.setMap(map);
         }
