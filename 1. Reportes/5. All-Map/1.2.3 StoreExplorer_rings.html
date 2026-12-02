@@ -545,6 +545,7 @@
     var warehouseMarkersMap = new Map(); // whId -> google.maps.Marker permanente
 
     function drawWarehousesOnMap(skipCenter = false) {
+      const tDraw0 = performance.now();
       if (!map) return;
       const currentMonth = getCurrentActiveMonth();
       const idsArray = Array.from(selectedWarehouseIds);
@@ -832,6 +833,10 @@
           // Ajustar encuadre para ver TODAS las tiendas en la misma pantalla con margen
           map.fitBounds(bounds, 65);
         }
+      }
+
+      if (typeof window.logPerfEvent === 'function') {
+        window.logPerfEvent('RENDER', 'drawWarehousesOnMap', performance.now() - tDraw0, `${selectedWarehouseIds.size} tiendas renderizadas`);
       }
     }
 

@@ -1288,6 +1288,122 @@
     <span>Logs</span>
   </button>
 
+  <!-- ── MODAL PROFESIONAL: MONITOR DE RENDIMIENTO & LOGS DEL SISTEMA ── -->
+  <div id="perf-profiler-modal" class="perf-modal-backdrop" style="display:none;" onclick="if(event.target === this) closePerformanceProfiler()">
+    <div class="perf-modal-container">
+      <!-- Encabezado -->
+      <div class="perf-modal-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="width:32px; height:32px; border-radius:8px; background:rgba(6,182,212,0.14); border:1px solid rgba(6,182,212,0.35); display:flex; align-items:center; justify-content:center; color:#06b6d4;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
+          </div>
+          <div>
+            <div style="font-size:14px; font-weight:800; color:var(--text-sheet-title); letter-spacing:-0.2px;">
+              Monitor de Rendimiento & Auditoría en Vivo
+            </div>
+            <div style="font-size:10.5px; color:var(--text-sheet-muted); font-weight:500;">
+              Telemetría en tiempo real de operaciones, consultas BigQuery, Sheets API y benchmarks de render.
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-size:9.5px; font-weight:700; color:#06b6d4; background:rgba(6,182,212,0.1); border:1px solid rgba(6,182,212,0.3); border-radius:20px; padding:2px 8px; font-family:'JetBrains Mono',monospace;">
+            Alt + L
+          </span>
+          <button type="button" onclick="closePerformanceProfiler()" style="background:transparent; border:none; color:var(--text-sheet-muted); font-size:20px; font-weight:700; cursor:pointer; line-height:1; padding:2px 6px;" title="Cerrar">&times;</button>
+        </div>
+      </div>
+
+      <!-- Resumen Ejecutivo (KPIs en vivo) -->
+      <div class="perf-kpi-grid">
+        <div class="perf-kpi-card">
+          <div class="perf-kpi-title">
+            <span>Último Render</span>
+            <span id="perf-kpi-fps-badge" style="font-size:8.5px; color:#10b981; font-weight:800;">60 FPS</span>
+          </div>
+          <div id="perf-kpi-last-render" class="perf-kpi-value">0 ms</div>
+          <div id="perf-kpi-avg-render" class="perf-kpi-sub">Promedio: —</div>
+        </div>
+
+        <div class="perf-kpi-card">
+          <div class="perf-kpi-title">
+            <span>Consultas BigQuery</span>
+            <span id="perf-kpi-bq-status" style="font-size:8.5px; color:#7c3aed; font-weight:800;">Activo</span>
+          </div>
+          <div id="perf-kpi-bq-queries" class="perf-kpi-value">0</div>
+          <div id="perf-kpi-bq-bytes" class="perf-kpi-sub">0 MB facturados</div>
+        </div>
+
+        <div class="perf-kpi-card">
+          <div class="perf-kpi-title">
+            <span>Latencia Sheets API</span>
+            <span style="font-size:8.5px; color:#f59e0b; font-weight:800;">🟢 Online</span>
+          </div>
+          <div id="perf-kpi-sheets-latency" class="perf-kpi-value">0 ms</div>
+          <div id="perf-kpi-sheets-calls" class="perf-kpi-sub">0 peticiones realizadas</div>
+        </div>
+
+        <div class="perf-kpi-card">
+          <div class="perf-kpi-title">
+            <span>Memoria & Caché</span>
+            <span style="font-size:8.5px; color:#10b981; font-weight:800;">Local</span>
+          </div>
+          <div id="perf-kpi-cache-items" class="perf-kpi-value">0 items</div>
+          <div id="perf-kpi-cache-stores" class="perf-kpi-sub">270 tiendas en RAM</div>
+        </div>
+      </div>
+
+      <!-- Barra de Filtros y Herramientas -->
+      <div class="perf-toolbar">
+        <div class="perf-filter-group">
+          <button type="button" class="perf-filter-btn active" onclick="filterPerfLogs('ALL', this)">Todos (<span id="perf-count-all">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('RENDER', this)">⚡ Render & Mapa (<span id="perf-count-render">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('BIGQUERY', this)">📊 BigQuery (<span id="perf-count-bq">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('SHEETS', this)">📄 Sheets API (<span id="perf-count-sheets">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('CACHE', this)">💾 Memoria & Caché (<span id="perf-count-cache">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('ERROR', this)">⚠️ Alertas & Errores (<span id="perf-count-errors">0</span>)</button>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px;">
+          <input type="text" id="perf-search-input" class="perf-search-input" placeholder="Buscar en logs..." oninput="onPerfSearchInput(this.value)">
+          <button type="button" class="perf-btn-action" onclick="copyPerformanceLogs()" title="Copiar reporte completo al portapapeles">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            <span>Copiar</span>
+          </button>
+          <button type="button" class="perf-btn-action" onclick="exportPerformanceLogsCsv()" title="Descargar como archivo CSV">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            <span>CSV</span>
+          </button>
+          <button type="button" class="perf-btn-action" onclick="clearPerformanceLogs()" title="Limpiar lista de eventos">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            <span>Limpiar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tabla de Eventos en Tiempo Real -->
+      <div class="perf-logs-table-container">
+        <table class="perf-logs-table">
+          <thead>
+            <tr>
+              <th style="width:95px;">Hora</th>
+              <th style="width:105px;">Categoría</th>
+              <th style="width:190px;">Operación / Evento</th>
+              <th style="width:100px;">Duración</th>
+              <th>Detalles / Consumo</th>
+              <th style="width:85px; text-align:center;">Estado</th>
+            </tr>
+          </thead>
+          <tbody id="perf-logs-tbody">
+            <!-- Filas dinámicas inyectadas por PerformanceTracker -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <script id="mapster-initial-json" type="application/json"><?!= preloadedInitialData || 'null' ?></script>
 
   <!-- ── SUBMÓDULOS MODULARES DE SCRIPTS (CARGA EN TIEMPO DE EJECUCIÓN) ── -->

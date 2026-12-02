@@ -466,6 +466,7 @@
     }
 
     function drawGridOnMap() {
+      const tGrid0 = performance.now();
       clearGridPolygons();
       currentStoreGridCells = [];
       if (!isGridVisible || !map) return;
@@ -909,6 +910,9 @@
       if (typeof updateGridLevelOfDetail === 'function') {
         updateGridLevelOfDetail(map ? map.getZoom() : 14);
       }
+      if (typeof window.logPerfEvent === 'function') {
+        window.logPerfEvent('RENDER', 'drawGridOnMap', performance.now() - tGrid0, `${gridPolygons.length} celdas/marcadores (${gridDivisionCount}×${gridDivisionCount})`);
+      }
     }
 
     // ── GESTIÓN DE CONSULTA ON-DEMAND A BIGQUERY CON CONFIRMACIÓN PREVIA ──
@@ -1104,6 +1108,8 @@
         cells: pendingCells
       };
 
+      const tBqGrid0 = performance.now();
+
       google.script.run
         .withSuccessHandler(function(res) {
           if (overlay) overlay.style.display = 'none';
@@ -1149,8 +1155,15 @@
 
             const billedMb = (Number(res.bytesProcessed) / (1024 * 1024)).toFixed(1);
             const totalUsers = Object.values(returnedCells).reduce((sum, c) => sum + (c.total_users || 0), 0);
+            const bqDur = performance.now() - tBqGrid0;
+            if (typeof window.logPerfEvent === 'function') {
+              window.logPerfEvent('BIGQUERY', 'calculateUsersInGridCells', bqDur, `${pendingToCalculateIds.length} tiendas • ${totalUsers.toLocaleString('es-AR')} usuarios • ${billedMb} MB facturados`);
+            }
             showToast(`Cálculo BigQuery completado: ${totalUsers.toLocaleString('es-AR')} usuarios únicos analizados (${billedMb} MB reales consumidos).`, 'success');
           } else {
+            if (typeof window.logPerfEvent === 'function') {
+              window.logPerfEvent('ERROR', 'calculateUsersInGridCells', performance.now() - tBqGrid0, res ? res.error : 'Sin respuesta', 'ERROR');
+            }
             showToast('Error en BigQuery: ' + (res ? res.error : 'Sin respuesta'), 'danger');
           }
         })
@@ -1159,6 +1172,9 @@
           if (btn) {
             btn.disabled = false;
             btn.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg> <span>Calcular Usuarios (BQ)</span>`;
+          }
+          if (typeof window.logPerfEvent === 'function') {
+            window.logPerfEvent('ERROR', 'calculateUsersInGridCells', performance.now() - tBqGrid0, err.message, 'ERROR');
           }
           showToast('Error de comunicación con BigQuery: ' + err.message, 'danger');
         })

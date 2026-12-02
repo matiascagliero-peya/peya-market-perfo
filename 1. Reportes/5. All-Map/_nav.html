@@ -529,6 +529,14 @@
   </div>
 
   <div class="header-actions">
+    <!-- Botón Monitor de Rendimiento y Logs del Sistema (Alt + L) -->
+    <button type="button" id="btn-open-perf-profiler" class="theme-toggle-btn" onclick="openPerformanceProfiler()" title="Monitor de Rendimiento & Logs del Sistema (Alt + L)" style="font-family:'Outfit',sans-serif; font-size:11px; font-weight:700; color:var(--text-secondary); display:inline-flex; align-items:center; gap:5px;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#06b6d4" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+      </svg>
+      <span>Rendimiento</span>
+    </button>
+
     <!-- Selector Rápido de Escala de Interfaz / Zoom (80% por defecto) -->
     <button type="button" id="btn-ui-scale" class="theme-toggle-btn" onclick="cycleUiZoomScale()" title="Escala de Interfaz (Zoom). Clic para alternar entre 80%, 90% y 100%" style="font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700;">
       <span>🔍</span>

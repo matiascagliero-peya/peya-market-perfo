@@ -155,6 +155,250 @@
     };
 
     // ============================================================
+    // MONITOR DE RENDIMIENTO & LOGS DEL SISTEMA (PERFORMANCE PROFILER)
+    // Medición milimétrica de latencias, render, BigQuery y memoria
+    // ============================================================
+    window.PERF_LOGS = [];
+    let perfActiveCategoryFilter = 'ALL';
+    let perfActiveSearchQuery = '';
+
+    window.logPerfEvent = function(category, operation, durationMs, details = '', status = null) {
+      const now = new Date();
+      const timeStr = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
+      const dur = durationMs !== null && durationMs !== undefined ? Number(durationMs) : 0;
+      
+      let calculatedStatus = status;
+      if (!calculatedStatus) {
+        if (category === 'ERROR') calculatedStatus = 'ERROR';
+        else if (dur < 50) calculatedStatus = 'FAST';
+        else if (dur < 500) calculatedStatus = 'OK';
+        else calculatedStatus = 'SLOW';
+      }
+
+      const logItem = {
+        timestamp: timeStr,
+        category: category.toUpperCase(),
+        operation: operation,
+        durationMs: dur,
+        details: String(details || ''),
+        status: calculatedStatus
+      };
+
+      window.PERF_LOGS.unshift(logItem); // El más reciente primero
+      if (window.PERF_LOGS.length > 500) window.PERF_LOGS.pop();
+
+      // Si el modal está abierto, refrescar la interfaz
+      const modal = document.getElementById('perf-profiler-modal');
+      if (modal && modal.style.display === 'flex') {
+        renderPerformanceProfilerData();
+      }
+    };
+
+    window.openPerformanceProfiler = function() {
+      const modal = document.getElementById('perf-profiler-modal');
+      if (!modal) return;
+      modal.style.display = 'flex';
+      renderPerformanceProfilerData();
+    };
+
+    window.closePerformanceProfiler = function() {
+      const modal = document.getElementById('perf-profiler-modal');
+      if (modal) modal.style.display = 'none';
+    };
+
+    window.filterPerfLogs = function(cat, btn) {
+      perfActiveCategoryFilter = cat;
+      document.querySelectorAll('.perf-filter-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderPerformanceProfilerData();
+    };
+
+    window.onPerfSearchInput = function(val) {
+      perfActiveSearchQuery = String(val || '').trim().toLowerCase();
+      renderPerformanceProfilerData();
+    };
+
+    function renderPerformanceProfilerData() {
+      // 1. Calcular KPIs
+      const renderLogs = window.PERF_LOGS.filter(l => l.category === 'RENDER' && l.durationMs > 0);
+      const lastRender = renderLogs.length > 0 ? renderLogs[0].durationMs : 0;
+      const avgRender = renderLogs.length > 0 ? (renderLogs.reduce((acc, l) => acc + l.durationMs, 0) / renderLogs.length) : 0;
+
+      const bqLogs = window.PERF_LOGS.filter(l => l.category === 'BIGQUERY');
+      const bqCount = bqLogs.length;
+
+      const sheetsLogs = window.PERF_LOGS.filter(l => l.category === 'SHEETS');
+      const lastSheetsLat = sheetsLogs.length > 0 ? sheetsLogs[0].durationMs : 0;
+
+      // Memoria en caché
+      let cachePolysCount = 0;
+      try {
+        if (typeof CLIENT_MEMORY_CACHE !== 'undefined' && CLIENT_MEMORY_CACHE.polygons) {
+          cachePolysCount += CLIENT_MEMORY_CACHE.polygons.size;
+        }
+        if (typeof gridUsersDataCache !== 'undefined') {
+          cachePolysCount += gridUsersDataCache.size;
+        }
+      } catch(e) {}
+
+      // Actualizar DOM de KPIs
+      const elLastRender = document.getElementById('perf-kpi-last-render');
+      const elAvgRender = document.getElementById('perf-kpi-avg-render');
+      const elBqQueries = document.getElementById('perf-kpi-bq-queries');
+      const elBqBytes = document.getElementById('perf-kpi-bq-bytes');
+      const elSheetsLat = document.getElementById('perf-kpi-sheets-latency');
+      const elSheetsCalls = document.getElementById('perf-kpi-sheets-calls');
+      const elCacheItems = document.getElementById('perf-kpi-cache-items');
+      const elCacheStores = document.getElementById('perf-kpi-cache-stores');
+
+      if (elLastRender) elLastRender.textContent = `${lastRender.toFixed(1)} ms`;
+      if (elAvgRender) elAvgRender.textContent = `Promedio: ${avgRender.toFixed(1)} ms • ${avgRender < 30 ? '60 FPS' : '30 FPS'}`;
+      if (elBqQueries) elBqQueries.textContent = String(bqCount);
+      if (elBqBytes) {
+        const totalBqBytes = parseInt(sessionStorage.getItem('mapster_bq_bytes') || '0', 10);
+        if (typeof fmtBytesMes === 'function') {
+          elBqBytes.textContent = fmtBytesMes(totalBqBytes);
+        } else {
+          elBqBytes.textContent = `${(totalBqBytes / (1024 * 1024)).toFixed(1)} MB facturados`;
+        }
+      }
+      if (elSheetsLat) elSheetsLat.textContent = `${lastSheetsLat.toFixed(0)} ms`;
+      if (elSheetsCalls) elSheetsCalls.textContent = `${sheetsLogs.length} peticiones realizadas`;
+      if (elCacheItems) elCacheItems.textContent = `${cachePolysCount} bloques en RAM`;
+      if (elCacheStores) elCacheStores.textContent = `${allWarehouses ? allWarehouses.length : 270} tiendas disponibles`;
+
+      // Contadores en botones de filtro
+      const cntAll = document.getElementById('perf-count-all');
+      const cntRender = document.getElementById('perf-count-render');
+      const cntBq = document.getElementById('perf-count-bq');
+      const cntSheets = document.getElementById('perf-count-sheets');
+      const cntCache = document.getElementById('perf-count-cache');
+      const cntErrors = document.getElementById('perf-count-errors');
+
+      if (cntAll) cntAll.textContent = window.PERF_LOGS.length;
+      if (cntRender) cntRender.textContent = window.PERF_LOGS.filter(l => l.category === 'RENDER').length;
+      if (cntBq) cntBq.textContent = window.PERF_LOGS.filter(l => l.category === 'BIGQUERY').length;
+      if (cntSheets) cntSheets.textContent = window.PERF_LOGS.filter(l => l.category === 'SHEETS').length;
+      if (cntCache) cntCache.textContent = window.PERF_LOGS.filter(l => l.category === 'CACHE').length;
+      if (cntErrors) cntErrors.textContent = window.PERF_LOGS.filter(l => l.category === 'ERROR').length;
+
+      // 2. Filtrar logs
+      const tbody = document.getElementById('perf-logs-tbody');
+      if (!tbody) return;
+
+      const filtered = window.PERF_LOGS.filter(item => {
+        if (perfActiveCategoryFilter !== 'ALL' && item.category !== perfActiveCategoryFilter) return false;
+        if (perfActiveSearchQuery) {
+          const hay = `${item.timestamp} ${item.category} ${item.operation} ${item.details} ${item.status}`.toLowerCase();
+          if (!hay.includes(perfActiveSearchQuery)) return false;
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="6" style="text-align:center; padding:30px; color:var(--text-sheet-muted); font-style:italic;">
+              No hay eventos registrados para el filtro seleccionado. Interactuá con el mapa para ver benchmarks en vivo.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(log => {
+        const catClass = log.category.toLowerCase();
+        let durClass = 'fast';
+        if (log.durationMs >= 500) durClass = 'slow';
+        else if (log.durationMs >= 100) durClass = 'moderate';
+
+        const durText = log.durationMs > 0 
+          ? (log.durationMs >= 1000 ? `${(log.durationMs / 1000).toFixed(2)} s` : `${log.durationMs.toFixed(1)} ms`) 
+          : '—';
+
+        let statusBadge = `<span style="color:#10b981; font-weight:800; font-size:9.5px;">✓ OK</span>`;
+        if (log.status === 'ERROR') {
+          statusBadge = `<span style="color:#ef4444; font-weight:800; font-size:9.5px;">✕ ERROR</span>`;
+        } else if (log.status === 'SLOW') {
+          statusBadge = `<span style="color:#f59e0b; font-weight:800; font-size:9.5px;">⚠️ LENTO</span>`;
+        } else if (log.status === 'FAST') {
+          statusBadge = `<span style="color:#10b981; font-weight:800; font-size:9.5px;">⚡ RÁPIDO</span>`;
+        }
+
+        return `
+          <tr>
+            <td style="font-family:'JetBrains Mono',monospace; color:var(--text-sheet-muted); font-size:10px;">${log.timestamp}</td>
+            <td><span class="perf-badge ${catClass}">${log.category}</span></td>
+            <td style="font-weight:700; color:var(--text-sheet-title); font-size:11px;">${log.operation}</td>
+            <td><span class="perf-duration ${durClass}">${durText}</span></td>
+            <td style="font-size:11px; color:var(--text-sheet-body);">${log.details || '—'}</td>
+            <td style="text-align:center;">${statusBadge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    window.copyPerformanceLogs = function() {
+      if (window.PERF_LOGS.length === 0) {
+        showToast('No hay logs para copiar', 'warning');
+        return;
+      }
+      const lines = window.PERF_LOGS.map(l => 
+        `[${l.timestamp}] [${l.category}] ${l.operation} | ${l.durationMs.toFixed(1)}ms | ${l.details} | ${l.status}`
+      );
+      const text = `=== MAPSTER PERFORMANCE AUDIT REPORT ===\nGenerado: ${new Date().toLocaleString()}\nTotal Eventos: ${window.PERF_LOGS.length}\n\n` + lines.join('\n');
+      navigator.clipboard.writeText(text).then(() => {
+        showToast('Logs de rendimiento copiados al portapapeles', 'success');
+      });
+    };
+
+    window.exportPerformanceLogsCsv = function() {
+      if (window.PERF_LOGS.length === 0) {
+        showToast('No hay logs para exportar', 'warning');
+        return;
+      }
+      const headers = ['Timestamp', 'Categoria', 'Operacion', 'Duracion_ms', 'Detalles', 'Estado'];
+      const rows = window.PERF_LOGS.map(l => [
+        `"${l.timestamp}"`,
+        `"${l.category}"`,
+        `"${l.operation}"`,
+        l.durationMs.toFixed(1),
+        `"${(l.details || '').replace(/"/g, '""')}"`,
+        `"${l.status}"`
+      ]);
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `mapster_performance_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('Archivo CSV de rendimiento descargado', 'success');
+    };
+
+    window.clearPerformanceLogs = function() {
+      window.PERF_LOGS = [];
+      renderPerformanceProfilerData();
+      showToast('Registro de rendimiento vaciado', 'info');
+    };
+
+    // Atajo de teclado global: Alt + L para abrir/cerrar el monitor de rendimiento
+    window.addEventListener('keydown', function(e) {
+      if (e.altKey && (e.key === 'l' || e.key === 'L')) {
+        e.preventDefault();
+        const modal = document.getElementById('perf-profiler-modal');
+        if (modal && modal.style.display === 'flex') {
+          closePerformanceProfiler();
+        } else {
+          openPerformanceProfiler();
+        }
+      } else if (e.key === 'Escape') {
+        closePerformanceProfiler();
+      }
+    });
+
+    // ============================================================
     // ESTADO GLOBAL DE LA APLICACIÓN & COMBOBOXES DE FILTROS
     // ============================================================
     var COMBOBOX_ITEMS = {
