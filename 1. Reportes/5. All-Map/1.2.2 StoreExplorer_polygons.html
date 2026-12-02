@@ -3643,14 +3643,18 @@
       const allMarketPartnerCoords = [];
       let totalMarketArea = 0;
 
-      if (!activeTargetPartnerId && (!selectedPartnerFilter || selectedPartnerFilter === 'ALL' || selectedPartnerFilter === 'market') && pData.partners_detail && Array.isArray(pData.partners_detail) && pData.partners_detail.length > 1) {
-        pData.partners_detail.forEach(p => {
+      const multiMarketPartnersList = (pData && pData.partners_detail && pData.partners_detail.length > 0)
+        ? pData.partners_detail
+        : (whsObj && whsObj.partners_detail ? whsObj.partners_detail : []);
+
+      if (!activeTargetPartnerId && (!selectedPartnerFilter || selectedPartnerFilter === 'ALL' || selectedPartnerFilter === 'market') && multiMarketPartnersList && Array.isArray(multiMarketPartnersList) && multiMarketPartnersList.length > 1) {
+        multiMarketPartnersList.forEach(p => {
           const vDef = classifyPartnerVertical(p.partner_name || p.business_type);
           const isMarket = (vDef.key === 'market' || !vDef.key || (p.partner_name && p.partner_name.toLowerCase().includes('market')));
           const isActive = (p.is_partner_active !== false && (Number(p.monthly_orders || 0) > 0 || p.is_main));
 
           if (isMarket && isActive) {
-            const rawShape = p.is_main ? (pData.geojson || p.geojson) : (p.geojson || p.shape_geojson);
+            const rawShape = p.is_main ? (pData.geojson || p.geojson || (whsObj && whsObj.geojson)) : (p.geojson || p.shape_geojson);
             const valid = getValidCoords(rawShape);
             if (valid && valid.coords) {
               if (Array.isArray(valid.coords[0])) {
