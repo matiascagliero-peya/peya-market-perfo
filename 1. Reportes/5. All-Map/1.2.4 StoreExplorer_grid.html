@@ -754,6 +754,19 @@
                 dt = `${Number(d.avg_dt).toFixed(1)} min`;
               }
 
+              const rawOrders = Number(d && (d.total_orders || d.orders || 0));
+              const rawBuyers = Number(d && (d.dmart_users || 0));
+              let freq = '—';
+              if (hasData) {
+                if (d.frequency && d.frequency !== '—' && !isNaN(Number(d.frequency)) && Number(d.frequency) > 0) {
+                  freq = `${Number(d.frequency).toFixed(2)}x`;
+                } else if (d.freq && d.freq !== '—' && !isNaN(Number(d.freq)) && Number(d.freq) > 0) {
+                  freq = `${Number(d.freq).toFixed(2)}x`;
+                } else if (rawBuyers > 0 && rawOrders > 0) {
+                  freq = `${(rawOrders / rawBuyers).toFixed(2)}x`;
+                }
+              }
+
               const statusTag = hasData 
                 ? `<span style="font-size:7.5px; font-weight:800; color:#10b981; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Censo BQ Exacto</span>`
                 : `<span style="font-size:7.5px; font-weight:800; color:#0284c7; background:rgba(2,132,199,0.12); border:1px solid rgba(2,132,199,0.3); border-radius:3px; padding:1px 4px; text-transform:uppercase;">Pendiente de Cálculo (BQ)</span>`;
@@ -791,18 +804,22 @@
                     <div style="font-weight:800; font-size:11.5px; color:#6366f1; font-family:'JetBrains Mono',monospace;">${ords}</div>
                   </div>
                   <div>
+                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Frecuencia</div>
+                    <div style="font-weight:800; font-size:11.5px; color:#f59e0b; font-family:'JetBrains Mono',monospace;">${freq}</div>
+                  </div>
+                  <div>
                     <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">AFV ($)</div>
                     <div style="font-weight:800; font-size:11.5px; color:#d97706; font-family:'JetBrains Mono',monospace;">${afv}</div>
                   </div>
-                  <div>
-                    <div style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Avg DT (min)</div>
-                    <div style="font-weight:800; font-size:11.5px; color:#0284c7; font-family:'JetBrains Mono',monospace;">${dt}</div>
+                  <div style="grid-column: span 2; display:flex; justify-content:space-between; align-items:center; background:rgba(2,132,199,0.06); border:1px solid rgba(2,132,199,0.18); border-radius:4px; padding:3px 6px; margin-top:2px;">
+                    <span style="font-size:8px; color:${cardMutedCol}; font-weight:700; text-transform:uppercase;">Tiempo Entrega (Avg DT):</span>
+                    <span style="font-weight:800; font-size:11px; color:#0284c7; font-family:'JetBrains Mono',monospace;">${dt}</span>
                   </div>
                 </div>
               `;
 
               const cardHtml = `
-                <div style="pointer-events:none; font-family:'Outfit',sans-serif; padding:10px 14px; width:260px; font-size:11px; background:${cardBg}; border-radius:8px; border:2px solid ${cardBorderCol}; box-shadow:0 12px 32px rgba(0,0,0,0.55);">
+                <div style="pointer-events:none; font-family:'Outfit',sans-serif; padding:10px 14px; width:270px; font-size:11px; background:${cardBg}; border-radius:8px; border:2px solid ${cardBorderCol}; box-shadow:0 12px 32px rgba(0,0,0,0.55);">
                   <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;">
                     <span style="color:${strokeCol}; font-size:9.5px; text-transform:uppercase; font-weight:800;">${cellTitle}</span>
                     ${statusTag}
