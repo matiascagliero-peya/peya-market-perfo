@@ -5,7 +5,7 @@
     const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000; // 30 días exactos en ms
 
     isGridVisible = isGridVisible || false;
-    gridDivisionCount = gridDivisionCount || 32;
+    gridDivisionCount = 32; // Mandato estricto: resolución por defecto 32×32 (1.024 micro-cuadrantes)
     gridPolygons = gridPolygons || [];
     gridUsersDataCache = gridUsersDataCache || new Map(); // key: `${whId}__${month}__${divisions}` -> { cellId: { total_users, plus_users } }
     currentStoreGridCells = currentStoreGridCells || []; // celdas activas listas para BigQuery
@@ -150,12 +150,12 @@
       if (row) row.style.display = isGridVisible ? 'flex' : 'none';
 
       // Sincronizar select y label al abrir para que siempre refleje 32x32 por defecto
+      if (!gridDivisionCount || gridDivisionCount === '8' || (isNaN(parseInt(gridDivisionCount, 10)) && gridDivisionCount !== 'manzanas')) {
+        gridDivisionCount = 32;
+      }
       const gSel = document.getElementById('grid-divisions-select');
       if (gSel) {
-        if (!gSel.value || gSel.value === 'manzanas' || gSel.value === '8') {
-          gSel.value = '32';
-          gridDivisionCount = 32;
-        }
+        gSel.value = String(gridDivisionCount);
       }
       const gLbl = document.getElementById('grid-divisions-label');
       if (gLbl) {
@@ -463,22 +463,38 @@
         const entry = multiDatePolygonsMap.get(mapKey) || activePolygonsMap.get(normId);
         if (!entry || !entry.coords) return;
 
-        // Aplanar coordenadas en caso de que sea un MultiPolygon con múltiples anillos
+        // Aplanar y normalizar coordenadas (admite funciones lat/lng, números y MultiPolígonos anidados)
         let flatCoords = [];
         const rawCoords = entry.coords;
-        if (Array.isArray(rawCoords)) {
-          if (rawCoords.length > 0 && Array.isArray(rawCoords[0])) {
-            rawCoords.forEach(ring => {
-              if (Array.isArray(ring)) {
-                ring.forEach(pt => {
-                  if (pt && !isNaN(pt.lat) && !isNaN(pt.lng)) flatCoords.push(pt);
-                });
-              }
-            });
+
+        function getNumLat(pt) {
+          if (!pt) return NaN;
+          if (typeof pt.lat === 'function') return pt.lat();
+          const v = Number(pt.lat);
+          return isNaN(v) ? NaN : v;
+        }
+
+        function getNumLng(pt) {
+          if (!pt) return NaN;
+          if (typeof pt.lng === 'function') return pt.lng();
+          const v = Number(pt.lng);
+          return isNaN(v) ? NaN : v;
+        }
+
+        function collectAllPoints(val) {
+          if (!val) return;
+          if (Array.isArray(val)) {
+            val.forEach(item => collectAllPoints(item));
           } else {
-            flatCoords = rawCoords.filter(pt => pt && !isNaN(pt.lat) && !isNaN(pt.lng));
+            const lat = getNumLat(val);
+            const lng = getNumLng(val);
+            if (!isNaN(lat) && !isNaN(lng)) {
+              flatCoords.push({ lat, lng });
+            }
           }
         }
+
+        collectAllPoints(rawCoords);
         if (flatCoords.length < 3) return;
 
         let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
