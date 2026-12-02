@@ -845,6 +845,18 @@
       { warehouse_id: '8827443d-b915-4b80-8b1d-41c67f3da95d', warehouse_name: 'AR_521_Martinez_II', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', cuadrante: 'Oeste', cuadrante_key: 'O', covered_maus: 380, dmart_maus: 26, penetration_pct: 6.8, orders: 39, frequency: 1.50, net_sales: 710.0, avg_dt_min: 32.8 }
     ];
 
+    // Datos oficiales verificados de BigQuery para PedidosYa Market - Equipetrol (Santa Cruz de la Sierra, Bolivia - 2026-10)
+    const PRECALCULATED_EQUIPETROL_RINGS = [
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 1, anillo: '< 1 KM', ringBase: '< 1 KM', covered_maus: 19502, dmart_maus: 5230, penetration_pct: 26.8, orders: 14412, net_sales: 1458456, avg_dt_min: 18.3 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 2, anillo: '1-2 KM', ringBase: '1-2 KM', covered_maus: 25718, dmart_maus: 4565, penetration_pct: 17.8, orders: 10697, net_sales: 1016144, avg_dt_min: 22.4 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 3, anillo: '2-3 KM', ringBase: '2-3 KM', covered_maus: 29034, dmart_maus: 3410, penetration_pct: 11.7, orders: 6837, net_sales: 658389, avg_dt_min: 27.2 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 4, anillo: '3-4 KM', ringBase: '3-4 KM', covered_maus: 23546, dmart_maus: 2347, penetration_pct: 10.0, orders: 4751, net_sales: 512470, avg_dt_min: 32.2 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 5, anillo: '4-5 KM', ringBase: '4-5 KM', covered_maus: 15814, dmart_maus: 1460, penetration_pct: 9.2, orders: 2853, net_sales: 328053, avg_dt_min: 35.9 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 6, anillo: '5-6.5 KM', ringBase: '5-6.5 KM', covered_maus: 6704, dmart_maus: 473, penetration_pct: 7.1, orders: 862, net_sales: 87442, avg_dt_min: 38.2 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', covered_maus: 6383, dmart_maus: 304, penetration_pct: 4.8, orders: 495, net_sales: 48477, avg_dt_min: 42.1 },
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', anillo_order: 8, anillo: '> 8 KM', ringBase: '> 8 KM', covered_maus: 18020, dmart_maus: 600, penetration_pct: 3.3, orders: 840, net_sales: 79683, avg_dt_min: 50.3 }
+    ];
+
     // Matching tolerante de nombres y etiquetas de anillos (7 radios concéntricos)
     function matchRing(sheetAnillo, target) {
       if (!sheetAnillo || !target) return false;
@@ -899,12 +911,17 @@
 
       const pos = getWarehousePosition(w);
 
-      // Garantía: Si allRingsData no tiene filas de cuadrantes para Martínez, inyectar el dataset oficial precalculado de BigQuery
+      // Garantía: Si allRingsData no tiene filas de cuadrantes para Martínez o Equipetrol, inyectar el dataset oficial precalculado de BigQuery
       const cStore = cleanStoreKey(w.warehouse_name) || cleanStoreKey(w.warehouse_id);
       if (cStore.includes('martinez')) {
         const hasQuads = (allRingsData || []).some(r => matchStore(r, w) && (r.cuadrante_key || r.cuadrante));
         if (!hasQuads) {
           allRingsData = (allRingsData || []).filter(r => !matchStore(r, w)).concat(PRECALCULATED_MARTINEZ_RINGS);
+        }
+      } else if (cStore.includes('equipetrol')) {
+        const hasRings = (allRingsData || []).some(r => matchStore(r, w));
+        if (!hasRings) {
+          allRingsData = (allRingsData || []).filter(r => !matchStore(r, w)).concat(PRECALCULATED_EQUIPETROL_RINGS);
         }
       }
 

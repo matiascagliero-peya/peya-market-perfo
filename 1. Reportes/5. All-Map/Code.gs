@@ -657,13 +657,18 @@ function fetchWhsOrdersFromSheetsApi() {
   }
 
   const headers = values[headerRowIndex].map(h => String(h || '').trim().toLowerCase());
-  const getCol = (row, name) => {
-    const target = name.toLowerCase();
-    let idx = headers.indexOf(target);
-    if (idx < 0) {
-      idx = headers.findIndex(h => h === target || h.endsWith('.' + target) || h.replace(/[^a-z0-9_]/g, '') === target.replace(/[^a-z0-9_]/g, ''));
+  const getCol = (row, ...aliases) => {
+    for (const alias of aliases) {
+      const target = String(alias || '').toLowerCase();
+      let idx = headers.indexOf(target);
+      if (idx < 0) {
+        idx = headers.findIndex(h => h === target || h.endsWith('.' + target) || h.replace(/[^a-z0-9_]/g, '') === target.replace(/[^a-z0-9_]/g, ''));
+      }
+      if (idx >= 0 && row[idx] !== undefined && row[idx] !== null && String(row[idx]).trim() !== '') {
+        return row[idx];
+      }
     }
-    return (idx >= 0 && row[idx] !== undefined && row[idx] !== null && String(row[idx]).trim() !== '') ? row[idx] : null;
+    return null;
   };
 
   const records = [];
