@@ -401,15 +401,24 @@
               <span style="font-size:8.5px; font-weight:700; color:var(--text-sheet-muted); text-transform:uppercase;">
                 ${filterVerticalKey ? `Partner en ${filterVerticalKey.toUpperCase()}:` : `Partners Activos (${displayedPartners.length}):`}
               </span>
-              <span style="font-size:8px; font-weight:800; color:#10b981; display:inline-flex; align-items:center; gap:3px;">
-                <span style="display:inline-block; width:5px; height:5px; border-radius:50%; background:#10b981;"></span>
-                ${displayedPartners.length}
-              </span>
+              ${currentSelectedPartnerId ? `
+                <button type="button" onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', null, 'Todos los Market')"
+                        style="cursor:pointer; background:rgba(2,132,199,0.08); border:1px solid rgba(2,132,199,0.3); color:#0284c7; font-size:7.5px; font-weight:800; padding:1px 5px; border-radius:3px;">
+                  ↩ Ver Todos los Shapes
+                </button>
+              ` : `
+                <span style="font-size:8px; font-weight:800; color:#10b981; display:inline-flex; align-items:center; gap:3px;">
+                  <span style="display:inline-block; width:5px; height:5px; border-radius:50%; background:#10b981;"></span>
+                  ${displayedPartners.length}
+                </span>
+              `}
             </div>
 
             <div style="display:flex; flex-direction:column; gap:3px; max-height:90px; overflow-y:auto; padding-right:2px;">
               ${displayedPartners.length > 0 ? displayedPartners.map(p => {
-                const isCurrentlyDrawn = currentSelectedPartnerId ? (String(p.id) === currentSelectedPartnerId) : p.isPrincipal;
+                const isMarket = (p.vertical && p.vertical.key === 'market') || (p.name && p.name.toLowerCase().includes('market'));
+                const isMultiMarketDrawn = (!currentSelectedPartnerId && isMarket && p.isActive);
+                const isCurrentlyDrawn = currentSelectedPartnerId ? (String(p.id) === currentSelectedPartnerId) : (p.isPrincipal || isMultiMarketDrawn);
                 const cleanName = String(p.name || '').replace(/\s*\(\d+[\d\.,]*\s*órd\.?\)/i, '').trim();
                 return `
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; background:var(--bg-sheet-bar); border:1px solid ${isCurrentlyDrawn ? 'rgba(234,4,78,0.5)' : 'var(--border-sheet)'}; border-radius:4px; padding:3px 5px;">
@@ -3627,7 +3636,43 @@
         }
       }
 
-      // D. Fallback garantizado: si ningún partner tiene shape en la base, sintetizar cobertura urbana orgánica
+      // D. COMPROBACIÓN MULTI-SHAPE DE MARKET (MANDATO DEL USUARIO):
+      // Si la tienda tiene múltiples partners activos de PedidosYa Market
+      // (ej. PA_5_Chorrera con Costa Verde, Chorrera y Arraiján), mostrar todos sus shapes simultáneamente en el mapa
+      const activeTargetPartnerId = selectedPartnerByWarehouse.get(pId);
+      const allMarketPartnerCoords = [];
+      let totalMarketArea = 0;
+
+      if (!activeTargetPartnerId && (!selectedPartnerFilter || selectedPartnerFilter === 'ALL' || selectedPartnerFilter === 'market') && pData.partners_detail && Array.isArray(pData.partners_detail) && pData.partners_detail.length > 1) {
+        pData.partners_detail.forEach(p => {
+          const vDef = classifyPartnerVertical(p.partner_name || p.business_type);
+          const isMarket = (vDef.key === 'market' || !vDef.key || (p.partner_name && p.partner_name.toLowerCase().includes('market')));
+          const isActive = (p.is_partner_active !== false && (Number(p.monthly_orders || 0) > 0 || p.is_main));
+
+          if (isMarket && isActive) {
+            const rawShape = p.is_main ? (pData.geojson || p.geojson) : (p.geojson || p.shape_geojson);
+            const valid = getValidCoords(rawShape);
+            if (valid && valid.coords) {
+              if (Array.isArray(valid.coords[0])) {
+                valid.coords.forEach(ring => allMarketPartnerCoords.push(ring));
+              } else {
+                allMarketPartnerCoords.push(valid.coords);
+              }
+              totalMarketArea += Number(p.coverage_area_km2 || 0);
+            }
+          }
+        });
+      }
+
+      if (!activeTargetPartnerId && allMarketPartnerCoords.length > 1) {
+        shapeCheck = {
+          coords: allMarketPartnerCoords,
+          geojson: pData.whs_unified_geojson || pData.geojson
+        };
+        activeAreaKm2 = totalMarketArea > 0 ? Number(totalMarketArea.toFixed(2)) : activeAreaKm2;
+      }
+
+      // E. Fallback garantizado: si ningún partner tiene shape en la base, sintetizar cobertura urbana orgánica
       if (!shapeCheck) {
         const pos = getWarehousePosition(whsObj) || (pData.lat && pData.lng ? { lat: Number(pData.lat), lng: Number(pData.lng) } : null);
         if (pos && !isNaN(pos.lat) && !isNaN(pos.lng) && pos.lat !== 0) {
