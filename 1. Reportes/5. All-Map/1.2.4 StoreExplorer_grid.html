@@ -518,6 +518,7 @@
         const whsObj = allWarehouses.find(w => String(w.warehouse_id).trim() === normId) || {};
 
         const isManzanasMode = (gridDivisionCount === 'manzanas');
+        const divisionsNum = parseInt(gridDivisionCount, 10) || 32;
         let stepLat, stepLng, totalRows, totalCols;
 
         const centerLat = (minLat + maxLat) / 2;
@@ -530,11 +531,10 @@
           totalRows = Math.ceil((maxLat - minLat) / stepLat);
           totalCols = Math.ceil((maxLng - minLng) / stepLng);
         } else {
-          const N = parseInt(gridDivisionCount, 10) || 32;
-          totalRows = N;
-          totalCols = N;
-          stepLat = (maxLat - minLat) / N;
-          stepLng = (maxLng - minLng) / N;
+          totalRows = divisionsNum;
+          totalCols = divisionsNum;
+          stepLat = (maxLat - minLat) / divisionsNum;
+          stepLng = (maxLng - minLng) / divisionsNum;
         }
 
         const cacheKey = `${normId}__${currentMonth}__${gridDivisionCount}`;
@@ -706,7 +706,7 @@
               };
               const badgeLabel = formatCompactUserNumber(platformUsers);
               const curZ = (map && map.getZoom) ? map.getZoom() : 15;
-              const minZForNum = isManzanasMode ? 15 : (N >= 32 ? 15 : 14);
+              const minZForNum = isManzanasMode ? 15 : (divisionsNum >= 32 ? 15 : 14);
               const initialNumberVisible = (!isGridNumbersHidden && curZ >= minZForNum);
 
               const centerNumberMarker = new google.maps.Marker({
