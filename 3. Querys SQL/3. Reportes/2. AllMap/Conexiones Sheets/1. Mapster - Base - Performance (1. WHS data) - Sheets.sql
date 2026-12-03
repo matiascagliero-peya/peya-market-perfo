@@ -135,47 +135,22 @@ timings_agg AS (
   GROUP BY 1, 2
 ),
 
--- 7. Partner Principal y Cobertura Espacial (Shapes)
-partner_orders_raw AS (
-  SELECT
-    dp.warehouse_id,
-    fo.month_date,
-    CAST(fo.order_id AS STRING) AS order_id,
-    CAST(dp.partner_id AS STRING) AS partner_id
-  FROM orders_base fo
-  INNER JOIN dmart_partners dp
-    ON fo.warehouse_id = dp.warehouse_id
-  WHERE fo.order_status = 'CONFIRMED'
-),
-
-warehouse_top_partner AS (
-  SELECT warehouse_id, month_date, partner_id AS main_partner_id
-  FROM (
-    SELECT
-      warehouse_id,
-      month_date,
-      partner_id,
-      ROW_NUMBER() OVER (
-        PARTITION BY warehouse_id, month_date
-        ORDER BY COUNT(DISTINCT order_id) DESC, partner_id ASC
-      ) AS rn
-    FROM partner_orders_raw
-    GROUP BY 1, 2, 3
-  )
-  WHERE rn = 1
-),
-
+-- 7. Cobertura Espacial y Usuarios Cubiertos (Shapes & Covered MAUs)
 warehouse_shapes AS (
   SELECT
-    wtp.month_date,
-    wtp.warehouse_id,
-    CAST(ps.country_id AS STRING) AS country_id,
+    dp.warehouse_id,
+    ps.month_date,
     ps.partner_shape
-  FROM warehouse_top_partner wtp
+  FROM dmart_partners dp
   INNER JOIN `peya-food-and-groceries.automated_tables_reports.qc_coverage_partner_shapes` ps
-    ON  wtp.main_partner_id = CAST(ps.partner_id AS STRING)
-    AND wtp.month_date      = ps.month_date
-  WHERE ps.partner_shape IS NOT NULL
+    ON CAST(dp.partner_id AS INT64) = ps.partner_id
+  WHERE ps.month_date >= start_month
+    AND ps.month_date <= end_month
+    AND ps.partner_shape IS NOT NULL
+  QUALIFY ROW_NUMBER() OVER (
+    PARTITION BY dp.warehouse_id, ps.month_date
+    ORDER BY ST_AREA(ps.partner_shape) DESC
+  ) = 1
 ),
 
 peya_coverage_users AS (
@@ -185,8 +160,7 @@ peya_coverage_users AS (
     COUNT(DISTINCT CAST(cl.customer_id AS STRING)) AS peya_users
   FROM `peya-food-and-groceries.automated_tables_reports.qc_coverage_customer_location` cl
   INNER JOIN warehouse_shapes ws
-    ON  cl.month_date                 = ws.month_date
-    AND CAST(cl.country_id AS STRING) = ws.country_id
+    ON  cl.month_date = ws.month_date
     AND ST_WITHIN(cl.customer_geogpoint, ws.partner_shape)
   WHERE cl.month_date >= start_month
     AND cl.month_date < DATE_ADD(end_month, INTERVAL 1 MONTH)
