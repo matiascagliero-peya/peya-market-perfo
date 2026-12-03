@@ -2765,6 +2765,42 @@
           );
           renderComparativeKpiTable(lastLoadedMetricsPayload);
         }
+
+        // Si ya no queda ninguna tienda seleccionada (0 tiendas), purga total incondicional de shapes
+        if (selectedWarehouseIds.size === 0) {
+          activePolygonsMap.forEach(e => {
+            if (e) {
+              if (e.polygon) e.polygon.setMap(null);
+              if (e.ghostPolygon) e.ghostPolygon.setMap(null);
+              if (e.subPolygons && Array.isArray(e.subPolygons)) {
+                e.subPolygons.forEach(p => { if (p) p.setMap(null); });
+              }
+            }
+          });
+          activePolygonsMap.clear();
+
+          multiDatePolygonsMap.forEach(e => {
+            if (e) {
+              if (e.polygon) e.polygon.setMap(null);
+              if (e.ghostPolygon) e.ghostPolygon.setMap(null);
+              if (e.subPolygons && Array.isArray(e.subPolygons)) {
+                e.subPolygons.forEach(p => { if (p) p.setMap(null); });
+              }
+            }
+          });
+          multiDatePolygonsMap.clear();
+
+          if (typeof window.clearBoundaryCablePolylines === 'function') {
+            window.clearBoundaryCablePolylines();
+          }
+          if (typeof clearActiveDiffPolygons === 'function') {
+            clearActiveDiffPolygons();
+          }
+          if (ringCircles && Array.isArray(ringCircles)) {
+            ringCircles.forEach(c => { if (c) c.setMap(null); });
+            ringCircles = [];
+          }
+        }
       } else {
         selectedWarehouseIds.add(normId);
         manuallyDeselectedIds.delete(normId);

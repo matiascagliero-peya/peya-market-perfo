@@ -1176,27 +1176,45 @@
       if (entry) {
         if (entry.polygon) entry.polygon.setMap(null);
         if (entry.ghostPolygon) entry.ghostPolygon.setMap(null);
+        if (entry.subPolygons && Array.isArray(entry.subPolygons)) {
+          entry.subPolygons.forEach(p => { if (p) p.setMap(null); });
+        }
         activePolygonsMap.delete(normId);
       }
 
       activePolygonsMap.forEach((e, key) => {
-        if (String(key).trim() === normId) {
+        if (String(key).trim().toLowerCase() === normId.toLowerCase()) {
           if (e.polygon) e.polygon.setMap(null);
           if (e.ghostPolygon) e.ghostPolygon.setMap(null);
+          if (e.subPolygons && Array.isArray(e.subPolygons)) {
+            e.subPolygons.forEach(p => { if (p) p.setMap(null); });
+          }
           activePolygonsMap.delete(key);
         }
       });
 
       // Limpiar también de multiDatePolygonsMap para que no queden shapes huérfanos
       multiDatePolygonsMap.forEach((e, key) => {
-        if (key.startsWith(`${normId}__`)) {
+        const kId = String(key).split('__')[0].trim().toLowerCase();
+        if (kId === normId.toLowerCase() || String(key).toLowerCase().startsWith(normId.toLowerCase())) {
           if (e && e.polygon) {
             e.polygon.setMap(null);
             google.maps.event.clearInstanceListeners(e.polygon);
           }
+          if (e && e.ghostPolygon) {
+            e.ghostPolygon.setMap(null);
+            google.maps.event.clearInstanceListeners(e.ghostPolygon);
+          }
+          if (e && e.subPolygons && Array.isArray(e.subPolygons)) {
+            e.subPolygons.forEach(p => { if (p) { p.setMap(null); google.maps.event.clearInstanceListeners(p); } });
+          }
           multiDatePolygonsMap.delete(key);
         }
       });
+
+      if (typeof clearActiveDiffPolygons === 'function') {
+        clearActiveDiffPolygons();
+      }
     }
 
     function applyViewportAutoload() {
@@ -1295,13 +1313,15 @@
         }
 
         // D. Autocarga de shapes en el autofiltrado:
-        // Activar automáticamente las tiendas del encuadre actual para dibujar sus shapes en el mapa
-        selectedWarehouseIds.clear();
-        visibleStores.slice(0, 60).forEach(w => {
-          selectedWarehouseIds.add(String(w.warehouse_id).trim());
-        });
-        manuallyDeselectedIds.clear();
-        drawWarehousesOnMap(true);
+        // REGLA ESTRICTA: Si el usuario deseleccionó tiendas o tiene 0 tiendas seleccionadas,
+        // NUNCA forzar la re-selección automática de tiendas ni revivir shapes en el mapa.
+        if (selectedWarehouseIds.size > 0 && manuallyDeselectedIds.size === 0) {
+          selectedWarehouseIds.clear();
+          visibleStores.slice(0, 60).forEach(w => {
+            selectedWarehouseIds.add(String(w.warehouse_id).trim());
+          });
+          drawWarehousesOnMap(true);
+        }
       }
 
       const visibleIdsSet = new Set(visibleStores.map(w => String(w.warehouse_id).trim()));
