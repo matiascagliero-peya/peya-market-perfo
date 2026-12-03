@@ -394,6 +394,25 @@ function fetchWhsDataFromSheetsApi() {
   // Si aún no encontramos datos con > 15 filas, escanear hojas normales que contengan 'whs' o 'data'
   if (!values || values.length <= 15) {
     try {
+      const activeSs = SpreadsheetApp.getActiveSpreadsheet();
+      if (activeSs) {
+        for (let cName of candidateNames) {
+          const s = activeSs.getSheetByName(cName);
+          if (s && !isSheetDataSource(s)) {
+            const lr = s.getLastRow();
+            if (lr > 15) {
+              values = s.getDataRange().getValues();
+              chosenSheetName = s.getName();
+              break;
+            }
+          }
+        }
+      }
+    } catch(eActive) {}
+  }
+
+  if (!values || values.length <= 15) {
+    try {
       const ss = SpreadsheetApp.openById(WHS_SPREADSHEET_ID);
       const allSheets = ss.getSheets();
       for (let s of allSheets) {
@@ -926,20 +945,22 @@ function getStoreExplorerInitialData(forceRefresh) {
   }
 
   sheetRecords.filter(r => r.month_date === defaultMonth).forEach(w => {
-    if (w.warehouse_id && w.lat !== null && w.lng !== null) {
+    if (w.warehouse_id) {
+      const wLat = (w.lat !== null && !isNaN(w.lat) && w.lat !== 0) ? w.lat : (w.centroid_lat || 0);
+      const wLng = (w.lng !== null && !isNaN(w.lng) && w.lng !== 0) ? w.lng : (w.centroid_lng || 0);
       const isActiveInMonth = Boolean(w.is_active !== false);
       const ordInfo = ordersByWhsMap.get(String(w.warehouse_id).trim()) || {};
 
       whsMap.set(w.warehouse_id, {
         warehouse_id: w.warehouse_id,
         warehouse_name: w.warehouse_name,
-        country: w.country,
-        country_code: w.country_code,
-        country_id: w.country_id,
-        city: w.city,
-        neighborhood: w.neighborhood,
-        lat: w.lat,
-        lng: w.lng,
+        country: w.country || 'General',
+        country_code: w.country_code || '',
+        country_id: w.country_id || null,
+        city: w.city || 'General',
+        neighborhood: w.neighborhood || 'Centro',
+        lat: wLat,
+        lng: wLng,
         penetration_pct: ordInfo.penetration_pct || 0,
         orders: ordInfo.total_orders || w.monthly_orders || 0,
         is_active: isActiveInMonth,
@@ -975,17 +996,19 @@ function getStoreExplorerInitialData(forceRefresh) {
   });
 
   sheetRecords.forEach(w => {
-    if (w.warehouse_id && w.lat !== null && w.lng !== null && !whsMap.has(w.warehouse_id)) {
+    if (w.warehouse_id && !whsMap.has(w.warehouse_id)) {
+      const wLat = (w.lat !== null && !isNaN(w.lat) && w.lat !== 0) ? w.lat : (w.centroid_lat || 0);
+      const wLng = (w.lng !== null && !isNaN(w.lng) && w.lng !== 0) ? w.lng : (w.centroid_lng || 0);
       const isActiveInMonth = Boolean(w.is_active !== false);
       whsMap.set(w.warehouse_id, {
         warehouse_id: w.warehouse_id,
         warehouse_name: w.warehouse_name,
-        country: w.country,
-        country_code: w.country_code,
-        city: w.city,
-        neighborhood: w.neighborhood,
-        lat: w.lat,
-        lng: w.lng,
+        country: w.country || 'General',
+        country_code: w.country_code || '',
+        city: w.city || 'General',
+        neighborhood: w.neighborhood || 'Centro',
+        lat: wLat,
+        lng: wLng,
         penetration_pct: 0,
         orders: w.monthly_orders || 0,
         is_active: isActiveInMonth,
@@ -1119,8 +1142,13 @@ function getStoreExplorerInitialData(forceRefresh) {
     sheetsLastUpdated: sheetsLastUpdated
   };
 
-  SERVER_CACHE_INITIAL_DATA = payload;
-  SERVER_CACHE_TIMESTAMP = Date.now();
+  if (warehouses && warehouses.length > 0) {
+    SERVER_CACHE_INITIAL_DATA = payload;
+    SERVER_CACHE_TIMESTAMP = Date.now();
+  } else {
+    SERVER_CACHE_INITIAL_DATA = null;
+    SERVER_CACHE_TIMESTAMP = 0;
+  }
   return payload;
 }
 

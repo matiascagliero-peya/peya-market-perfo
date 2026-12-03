@@ -2199,7 +2199,15 @@
         return false;
       }
       if (!data.warehouses || !Array.isArray(data.warehouses) || data.warehouses.length === 0) {
-        window.logLiveDebug('ERROR: data.warehouses está vacío. Verifica la pestaña 1. WHS data.', 'error');
+        window.logLiveDebug('Aviso: data.warehouses vino vacío. Disparando recarga forzada (forceRefresh=true)...', 'warn');
+        if (!window._hasAttemptedInitialDataRetry) {
+          window._hasAttemptedInitialDataRetry = true;
+          setTimeout(() => {
+            fetchInitialData(true);
+          }, 350);
+          return false;
+        }
+        window.logLiveDebug('ERROR: data.warehouses está vacío tras reintento. Verifica la pestaña 1. WHS data.', 'error');
         showToast('No se recibieron almacenes del servidor. Verifica la pestaña 1. WHS data.', 'error');
         return false;
       }
