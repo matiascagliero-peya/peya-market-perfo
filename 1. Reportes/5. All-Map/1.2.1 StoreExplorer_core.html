@@ -1493,8 +1493,8 @@
         heatmapZoomDebounceTimer = setTimeout(() => {
           if (gHeatmapLayer) {
             if (typeof gHeatmapLayer.set === 'function') {
-              const r = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(z) : 16;
-              const intensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function') ? window.getDynamicHeatmapMaxIntensity(z, currentHeatmapLayer) : 200;
+              const r = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(z) : 15;
+              const intensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function') ? window.getDynamicHeatmapMaxIntensity(z, currentHeatmapLayer, 1000) : 32;
               gHeatmapLayer.set('radius', r);
               gHeatmapLayer.set('maxIntensity', intensity);
               if (typeof PEYA_PERCEPTUAL_GRADIENT !== 'undefined') {
@@ -1505,7 +1505,7 @@
               gHeatmapLayer.draw();
             }
           }
-        }, 30);
+        }, 150);
       }
     });
 

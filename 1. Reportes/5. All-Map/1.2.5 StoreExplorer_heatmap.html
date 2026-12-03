@@ -6,16 +6,29 @@
       if (z <= 10) return 8;
       if (z === 11) return 10;
       if (z === 12) return 13;
-      if (z === 13) return 15; // Equilibrado y nítido a zoom 13
-      if (z === 14) return 18;
-      if (z === 15) return 24;
-      if (z === 16) return 30;
-      if (z === 17) return 38;
-      return 48;
+      if (z === 13) return 15;
+      if (z === 14) return 14; // Nítido en zoom 14 para no empastar en rojo en Capital
+      if (z === 15) return 16; // Definido manzana a manzana en zoom 15
+      if (z === 16) return 20;
+      if (z === 17) return 26;
+      return 32;
     }
 
     function getDynamicHeatmapMaxIntensity(zoom, layerType = 'peya_maus', pointCount = 1000) {
       const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
+      const isRealBq = Boolean(window.IS_USING_REAL_BQ_HEATMAP);
+
+      if (isRealBq) {
+        // Calibración precisa para domicilios reales individuales de BigQuery (Capital, Santiago, etc.):
+        // En zoom 14+, eleva el techo para que amarillo y naranja se diferencien claramente y el rojo solo sea el pico
+        if (z <= 11) return 36;
+        if (z === 12) return 26;
+        if (z === 13) return 22;
+        if (z === 14) return 34; // Elevado en zoom 14 para evitar casi todo rojo en Capital
+        if (z === 15) return 40; // Elevado en zoom 15
+        return 46;               // Zoom 16+
+      }
+
       let base = 30;
       if (layerType === 'orders') base = 22;
       else if (layerType === 'dmart_maus') base = 20;
@@ -25,13 +38,13 @@
       // Restaurado exactamente lo que funcionaba bien para zoom <= 12:
       if (z <= 10) return Math.round(base * 80.0);  // ~2400
       if (z === 11) return Math.round(base * 38.0);  // ~1140
-      if (z === 12) return Math.round(base * 16.0);  // ~480 (el valor que estaba bien)
+      if (z === 12) return Math.round(base * 16.0);  // ~480
 
-      // Para zoom 13 hacia arriba: escala progresiva que evita colapsar y no empasta en amarillo
-      if (z === 13) return Math.round(base * 9.5);   // ~285 (en vez de 195 que saturaba)
-      if (z === 14) return Math.round(base * 5.0);   // ~150 (en vez de 84)
-      if (z === 15) return Math.round(base * 2.8);   // ~84 (en vez de 39)
-      return Math.round(base * 1.6);                 // ~48
+      // Para zoom 13 hacia arriba: escala progresiva que evita colapsar y no empasta en rojo
+      if (z === 13) return Math.round(base * 9.5);   // ~285
+      if (z === 14) return Math.round(base * 7.5);   // ~225 (evita saturación en rojo en zoom 14)
+      if (z === 15) return Math.round(base * 5.0);   // ~150
+      return Math.round(base * 3.0);                 // ~90
     }
 
     // Gradiente perceptual calibrado con gama cromática completa (Cian, Verde, Ámbar, Naranja, Rojo y Púrpura)
@@ -1899,27 +1912,29 @@
           zoomDensityScale = 1.0; // Idéntico a como estaba antes (gama completa activa)
         } else if (zoom === 13) {
           baseR = 14;
-          zoomDensityScale = 0.72; // Calibrado para zoom 13 para no empastar todo en amarillo
+          zoomDensityScale = 0.72; // Calibrado para zoom 13
         } else if (zoom === 14) {
-          baseR = 16;
-          zoomDensityScale = 0.58;
+          baseR = 13; // 13px en zoom 14 para no empastar edificios contiguos en Capital
+          zoomDensityScale = 0.40;
+        } else if (zoom === 15) {
+          baseR = 15; // 15px en zoom 15
+          zoomDensityScale = 0.28;
         } else {
-          baseR = 20;
-          zoomDensityScale = 0.45;
+          baseR = 18;
+          zoomDensityScale = 0.20;
         }
 
         this._updateBrush(baseR);
         const brush = this.brushCanvas;
 
-        // Calibración de alfa por punto para habilitar toda la gama cromática (Cian -> Verde -> Amarillo -> Naranja -> Rojo):
-        // Cada domicilio aporta una base de opacidad óptima sin dividirse por el total global de 70.000 puntos,
-        // permitiendo que las zonas con concentración alcancen con naturalidad el amarillo (65%) y el rojo PeYa (88%).
+        // Calibración de alfa por punto para habilitar toda la gama cromática sin saturar en rojo en Capital:
         let basePointAlpha = 0.09;
         if (zoom <= 11) basePointAlpha = 0.12;
         else if (zoom === 12) basePointAlpha = 0.10; // Gama viva completa a zoom 12
         else if (zoom === 13) basePointAlpha = 0.075; // No empastar todo en amarillo a zoom 13
-        else if (zoom === 14) basePointAlpha = 0.055;
-        else basePointAlpha = 0.040;
+        else if (zoom === 14) basePointAlpha = 0.026; // Reducido en zoom 14 para evitar casi todo rojo en Capital
+        else if (zoom === 15) basePointAlpha = 0.016; // Definición manzana a manzana en zoom 15
+        else basePointAlpha = 0.010;
 
         for (let i = 0; i < visiblePoints.length; i++) {
           const pt = visiblePoints[i];
