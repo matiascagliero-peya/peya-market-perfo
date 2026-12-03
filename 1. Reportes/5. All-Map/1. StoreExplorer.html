@@ -1304,120 +1304,147 @@
     <span>Logs</span>
   </button>
 
-  <!-- ── MONITOR DE RENDIMIENTO & LOGS DEL SISTEMA (VENTANA FLOTANTE NO BLOQUEANTE) ── -->
+  <!-- ── MONITOR DE RENDIMIENTO & LOGS DEL SISTEMA (MODO BLANCO PROLIJO Y MODERNO) ── -->
   <div id="perf-profiler-modal" class="perf-modal-backdrop" style="display:none;">
     <div class="perf-modal-container">
-      <!-- Encabezado Compacto idéntico a live-debug-panel -->
+      <!-- Encabezado Prolijo en Modo Blanco con Selector de Pestañas y Datos de Zoom -->
       <div class="perf-modal-header">
-        <div style="display:flex; align-items:center; gap:6px;">
-          <span style="width:7px; height:7px; border-radius:50%; background:#06b6d4; display:inline-block;"></span>
-          <span style="font-weight:700; color:#38bdf8; font-size:11px;">Rendimiento & Telemetría en Vivo</span>
-          <span style="font-size:8.5px; background:rgba(6,182,212,0.15); color:#22d3ee; border:1px solid rgba(6,182,212,0.3); padding:1px 5px; border-radius:3px; font-family:'JetBrains Mono',monospace;">Alt+L</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:#0284c7;"></span>
+          <span style="font-weight:800; color:#0f172a; font-size:12px; letter-spacing:-0.2px;">Rendimiento & Telemetría</span>
+          <span id="perf-kpi-zoom-badge" style="font-size:9px; font-weight:700; color:#0284c7; background:rgba(2,132,199,0.1); border:1px solid rgba(2,132,199,0.25); padding:1.5px 6px; border-radius:4px; font-family:'JetBrains Mono',monospace;">Zoom: 13x</span>
+          <span id="perf-kpi-fps-badge" style="font-size:9px; font-weight:800; color:#059669; background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.25); padding:1.5px 6px; border-radius:4px;">60 FPS</span>
         </div>
-        <div style="display:flex; align-items:center; gap:5px;">
-          <button type="button" class="perf-btn-action" onclick="copyPerformanceLogs()" title="Copiar logs al portapapeles">Copiar</button>
-          <button type="button" class="perf-btn-action" onclick="exportPerformanceLogsCsv()" title="Descargar como CSV">CSV</button>
-          <button type="button" class="perf-btn-action" onclick="clearPerformanceLogs()" title="Limpiar registros">Limpiar</button>
-          <button type="button" onclick="closePerformanceProfiler()" style="background:transparent; color:#94a3b8; border:none; padding:0 4px; font-size:15px; font-weight:700; cursor:pointer; line-height:1;" title="Cerrar">&times;</button>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <!-- Selector de Pestañas Interno -->
+          <div style="display:flex; background:#e2e8f0; padding:2px; border-radius:6px; gap:2px;">
+            <button type="button" id="perf-tab-btn-metrics" onclick="switchPerfTab('metrics')" style="background:#ffffff; color:#0f172a; border:none; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:700; cursor:pointer;">Métricas & FPS</button>
+            <button type="button" id="perf-tab-btn-logs" onclick="switchPerfTab('logs')" style="background:transparent; color:#64748b; border:none; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:700; cursor:pointer;">Logs del Sistema</button>
+          </div>
+          <!-- Botón para abrir la ventana de logs original al lado -->
+          <button type="button" onclick="toggleLiveDebugPanel(true)" class="perf-btn-action" title="Abrir ventana de logs clásica al lado">Logs al Lado</button>
+          <button type="button" onclick="closePerformanceProfiler()" style="background:transparent; color:#64748b; border:none; padding:0 4px; font-size:17px; font-weight:700; cursor:pointer; line-height:1;" title="Cerrar">&times;</button>
         </div>
       </div>
 
-      <!-- Resumen Ejecutivo (KPIs en vivo) -->
+      <!-- Resumen Ejecutivo (4 Tarjetas Blancas de KPIs & Datos de Zoom) -->
       <div class="perf-kpi-grid">
+        <!-- 1. FPS en Vivo -->
         <div class="perf-kpi-card" id="perf-card-fps">
           <div class="perf-kpi-title">
             <span style="display:inline-flex; align-items:center; gap:4px;">
               <span id="perf-fps-pulse-dot" style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#10b981;"></span>
               <span>FPS EN VIVO</span>
             </span>
-            <span id="perf-kpi-fps-badge" style="font-size:8.5px; color:#10b981; font-weight:800; background:rgba(16,185,129,0.12); padding:1px 5px; border-radius:3px;">60 FPS • Fluido</span>
+            <span style="font-size:8px; color:#059669; font-weight:700;">GPU 60Hz</span>
           </div>
-          <div id="perf-kpi-live-fps" class="perf-kpi-value" style="color:#10b981; display:flex; align-items:baseline; gap:4px;">
+          <div id="perf-kpi-live-fps" class="perf-kpi-value" style="color:#059669; display:flex; align-items:baseline; gap:3px;">
             <span id="perf-val-fps">60</span>
-            <span style="font-size:10px; font-weight:700; color:#94a3b8;">FPS</span>
+            <span style="font-size:9.5px; font-weight:700; color:#64748b;">FPS</span>
           </div>
           <div id="perf-kpi-fps-stats" class="perf-kpi-sub" style="display:flex; justify-content:space-between; font-size:8.5px;">
-            <span>Mín: <b id="perf-min-fps" style="color:#f8fafc;">60</b></span>
-            <span>Prom: <b id="perf-avg-fps" style="color:#f8fafc;">60</b></span>
-            <span>Render: <b id="perf-last-render-ms" style="color:#38bdf8;">0ms</b></span>
+            <span>Mín: <b id="perf-min-fps" style="color:#0f172a;">60</b></span>
+            <span>Prom: <b id="perf-avg-fps" style="color:#0f172a;">60</b></span>
+            <span>Janks: <b id="perf-drop-count" style="color:#059669;">0</b></span>
           </div>
         </div>
 
+        <!-- 2. Tiempos de Carga / Render -->
         <div class="perf-kpi-card">
           <div class="perf-kpi-title">
-            <span>Consultas BigQuery</span>
-            <span id="perf-kpi-bq-status" style="font-size:8.5px; color:#7c3aed; font-weight:800;">Activo</span>
+            <span>Tiempos de Carga</span>
+            <span id="perf-render-status" style="font-size:8px; color:#0284c7; font-weight:700;">Óptimo</span>
           </div>
-          <div id="perf-kpi-bq-queries" class="perf-kpi-value">0</div>
-          <div id="perf-kpi-bq-bytes" class="perf-kpi-sub">0 MB facturados</div>
+          <div id="perf-kpi-last-render" class="perf-kpi-value">0 ms</div>
+          <div id="perf-kpi-avg-render" class="perf-kpi-sub" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Promedio: 0 ms</div>
         </div>
 
-        <div class="perf-kpi-card">
+        <!-- 3. Datos del Zoom & Cámara en Vivo -->
+        <div class="perf-kpi-card" style="border-left:3px solid #0284c7;">
           <div class="perf-kpi-title">
-            <span>Latencia Sheets API</span>
-            <span style="font-size:8.5px; color:#f59e0b; font-weight:800;">🟢 Online</span>
+            <span style="color:#0284c7;">Datos del Zoom</span>
+            <span id="perf-zoom-mode" style="font-size:8px; color:#0284c7; font-weight:800; background:rgba(2,132,199,0.1); padding:1px 4px; border-radius:3px;">Térmico</span>
           </div>
-          <div id="perf-kpi-sheets-latency" class="perf-kpi-value">0 ms</div>
-          <div id="perf-kpi-sheets-calls" class="perf-kpi-sub">0 peticiones realizadas</div>
+          <div id="perf-val-zoom" class="perf-kpi-value" style="color:#0284c7;">13.0x</div>
+          <div id="perf-zoom-center" class="perf-kpi-sub" style="font-size:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="Coordenadas del Centro">Lat: — • Lng: —</div>
         </div>
 
+        <!-- 4. BigQuery & Memoria -->
         <div class="perf-kpi-card">
           <div class="perf-kpi-title">
-            <span>Memoria & Caché</span>
-            <span style="font-size:8.5px; color:#10b981; font-weight:800;">Local</span>
+            <span>BigQuery & Datos</span>
+            <span id="perf-kpi-bq-status" style="font-size:8px; color:#7c3aed; font-weight:800;">0 Consultas</span>
           </div>
-          <div id="perf-kpi-cache-items" class="perf-kpi-value">0 items</div>
-          <div id="perf-kpi-cache-stores" class="perf-kpi-sub">270 tiendas en RAM</div>
+          <div id="perf-kpi-bq-bytes" class="perf-kpi-value">0 MB</div>
+          <div id="perf-kpi-cache-stores" class="perf-kpi-sub" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">270 tiendas en RAM</div>
         </div>
       </div>
 
-      <!-- Barra de Filtros y Herramientas -->
-      <div class="perf-toolbar">
-        <div class="perf-filter-group">
-          <button type="button" class="perf-filter-btn active" onclick="filterPerfLogs('ALL', this)">Todos (<span id="perf-count-all">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('RENDER', this)">Render & Mapa (<span id="perf-count-render">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('BIGQUERY', this)">BigQuery (<span id="perf-count-bq">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('SHEETS', this)">Sheets API (<span id="perf-count-sheets">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('CACHE', this)">Memoria & Caché (<span id="perf-count-cache">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('ERROR', this)">Alertas & Errores (<span id="perf-count-errors">0</span>)</button>
+      <!-- VISTA 1: TABLA DE RENDIMIENTO Y EVENTOS -->
+      <div id="perf-tab-view-metrics" style="display:flex; flex-direction:column; flex:1; min-height:0;">
+        <!-- Barra de Filtros y Herramientas -->
+        <div class="perf-toolbar">
+          <div class="perf-filter-group">
+            <button type="button" class="perf-filter-btn active" onclick="filterPerfLogs('ALL', this)">Todos (<span id="perf-count-all">0</span>)</button>
+            <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('RENDER', this)">Render & Mapa (<span id="perf-count-render">0</span>)</button>
+            <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('BIGQUERY', this)">BigQuery (<span id="perf-count-bq">0</span>)</button>
+            <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('SHEETS', this)">Sheets API (<span id="perf-count-sheets">0</span>)</button>
+            <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('CACHE', this)">Memoria & Caché (<span id="perf-count-cache">0</span>)</button>
+            <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('ERROR', this)">Alertas & Errores (<span id="perf-count-errors">0</span>)</button>
+          </div>
+
+          <div style="display:flex; align-items:center; gap:6px;">
+            <input type="text" id="perf-search-input" class="perf-search-input" placeholder="Buscar en logs..." oninput="onPerfSearchInput(this.value)">
+            <button type="button" class="perf-btn-action" onclick="copyPerformanceLogs()" title="Copiar reporte completo al portapapeles">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              <span>Copiar</span>
+            </button>
+            <button type="button" class="perf-btn-action" onclick="exportPerformanceLogsCsv()" title="Descargar como archivo CSV">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>CSV</span>
+            </button>
+            <button type="button" class="perf-btn-action" onclick="clearPerformanceLogs()" title="Limpiar lista de eventos">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+              <span>Limpiar</span>
+            </button>
+          </div>
         </div>
 
-        <div style="display:flex; align-items:center; gap:8px;">
-          <input type="text" id="perf-search-input" class="perf-search-input" placeholder="Buscar en logs..." oninput="onPerfSearchInput(this.value)">
-          <button type="button" class="perf-btn-action" onclick="copyPerformanceLogs()" title="Copiar reporte completo al portapapeles">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-            <span>Copiar</span>
-          </button>
-          <button type="button" class="perf-btn-action" onclick="exportPerformanceLogsCsv()" title="Descargar como archivo CSV">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-            <span>CSV</span>
-          </button>
-          <button type="button" class="perf-btn-action" onclick="clearPerformanceLogs()" title="Limpiar lista de eventos">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-            <span>Limpiar</span>
-          </button>
+        <!-- Tabla de Eventos en Tiempo Real -->
+        <div class="perf-logs-table-container">
+          <table class="perf-logs-table">
+            <thead>
+              <tr>
+                <th style="width:95px;">Hora</th>
+                <th style="width:105px;">Categoría</th>
+                <th style="width:190px;">Operación / Evento</th>
+                <th style="width:100px;">Duración</th>
+                <th>Detalles / Consumo</th>
+                <th style="width:85px; text-align:center;">Estado</th>
+              </tr>
+            </thead>
+            <tbody id="perf-logs-tbody">
+              <!-- Filas dinámicas inyectadas por PerformanceTracker -->
+            </tbody>
+          </table>
         </div>
       </div>
 
-      <!-- Tabla de Eventos en Tiempo Real -->
-      <div class="perf-logs-table-container">
-        <table class="perf-logs-table">
-          <thead>
-            <tr>
-              <th style="width:95px;">Hora</th>
-              <th style="width:105px;">Categoría</th>
-              <th style="width:190px;">Operación / Evento</th>
-              <th style="width:100px;">Duración</th>
-              <th>Detalles / Consumo</th>
-              <th style="width:85px; text-align:center;">Estado</th>
-            </tr>
-          </thead>
-          <tbody id="perf-logs-tbody">
-            <!-- Filas dinámicas inyectadas por PerformanceTracker -->
-          </tbody>
-        </table>
+      <!-- VISTA 2: REGISTRO DE LOGS EN VIVO EN MODO BLANCO -->
+      <div id="perf-tab-view-logs" style="display:none; flex-direction:column; flex:1; min-height:0; background:#f8fafc; padding:8px 12px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; font-size:10.5px; font-weight:700; color:#475569;">
+          <span>Flujo de Diagnóstico y Telemetría del Sistema:</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="perf-btn-action" onclick="copyLiveDebugLog()">Copiar Logs</button>
+            <button type="button" class="perf-btn-action" onclick="forceManualDataReload()">Reintentar Carga</button>
+          </div>
+        </div>
+        <div id="perf-tab-logs-console" style="flex:1; overflow-y:auto; background:#ffffff; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px; font-family:'JetBrains Mono',monospace; font-size:10px; line-height:1.5; color:#334155; word-break:break-all;">
+          <div>[00:00:00] Panel de telemetría y diagnóstico activo.</div>
+        </div>
       </div>
     </div>
+  </div>
   </div>
 
   <script id="mapster-initial-json" type="application/json"><?!= preloadedInitialData || 'null' ?></script>

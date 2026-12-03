@@ -285,10 +285,72 @@
       }
     };
 
+    function updateLiveZoomTelemetry() {
+      if (!map) return;
+      const z = (typeof map.getZoom === 'function') ? map.getZoom() : 13;
+      const center = (typeof map.getCenter === 'function') ? map.getCenter() : null;
+      const cLat = center ? center.lat().toFixed(4) : '—';
+      const cLng = center ? center.lng().toFixed(4) : '—';
+
+      let zoomMode = 'Macro';
+      if (z >= 15) zoomMode = 'Por Cuadra (≥15x)';
+      else if (z >= 13) zoomMode = 'Térmico (13-14x)';
+      else zoomMode = 'Ciudad (≤12x)';
+
+      const elZoomBadge = document.getElementById('perf-kpi-zoom-badge');
+      const elZoomVal = document.getElementById('perf-val-zoom');
+      const elZoomMode = document.getElementById('perf-zoom-mode');
+      const elZoomCenter = document.getElementById('perf-zoom-center');
+
+      if (elZoomBadge) elZoomBadge.textContent = `Zoom: ${z}x • ${zoomMode}`;
+      if (elZoomVal) elZoomVal.textContent = `${z}x`;
+      if (elZoomMode) elZoomMode.textContent = zoomMode;
+      if (elZoomCenter) elZoomCenter.textContent = `Lat: ${cLat} • Lng: ${cLng}`;
+    }
+
+    window.switchPerfTab = function(tab) {
+      const vMetrics = document.getElementById('perf-tab-view-metrics');
+      const vLogs = document.getElementById('perf-tab-view-logs');
+      const btnM = document.getElementById('perf-tab-btn-metrics');
+      const btnL = document.getElementById('perf-tab-btn-logs');
+
+      if (tab === 'logs') {
+        if (vMetrics) vMetrics.style.display = 'none';
+        if (vLogs) vLogs.style.display = 'flex';
+        if (btnM) { btnM.style.background = 'transparent'; btnM.style.color = '#64748b'; }
+        if (btnL) { btnL.style.background = '#ffffff'; btnL.style.color = '#0f172a'; }
+        syncPerfLogsContent();
+      } else {
+        if (vMetrics) vMetrics.style.display = 'flex';
+        if (vLogs) vLogs.style.display = 'none';
+        if (btnM) { btnM.style.background = '#ffffff'; btnM.style.color = '#0f172a'; }
+        if (btnL) { btnL.style.background = 'transparent'; btnL.style.color = '#64748b'; }
+      }
+    };
+
+    function syncPerfLogsContent() {
+      const c = document.getElementById('perf-tab-logs-console');
+      const src = document.getElementById('live-debug-content');
+      if (c && src) {
+        c.innerHTML = src.innerHTML;
+        c.scrollTop = c.scrollHeight;
+      }
+    }
+
     window.openPerformanceProfiler = function() {
       const modal = document.getElementById('perf-profiler-modal');
       if (!modal) return;
       modal.style.display = 'flex';
+
+      // Posicionamiento inteligente al lado de live-debug-panel si está abierto
+      const debugPanel = document.getElementById('live-debug-panel');
+      if (debugPanel && debugPanel.style.display !== 'none') {
+        modal.style.right = '465px';
+      } else {
+        modal.style.right = '12px';
+      }
+
+      updateLiveZoomTelemetry();
       renderPerformanceProfilerData();
     };
 
@@ -332,19 +394,30 @@
         }
       } catch(e) {}
 
-      // Actualizar DOM de KPIs
+      // Actualizar DOM de KPIs (Modo Blanco)
       const elLastRender = document.getElementById('perf-kpi-last-render');
       const elAvgRender = document.getElementById('perf-kpi-avg-render');
-      const elBqQueries = document.getElementById('perf-kpi-bq-queries');
+      const elRenderStatus = document.getElementById('perf-render-status');
+      const elBqStatus = document.getElementById('perf-kpi-bq-status');
       const elBqBytes = document.getElementById('perf-kpi-bq-bytes');
-      const elSheetsLat = document.getElementById('perf-kpi-sheets-latency');
-      const elSheetsCalls = document.getElementById('perf-kpi-sheets-calls');
-      const elCacheItems = document.getElementById('perf-kpi-cache-items');
       const elCacheStores = document.getElementById('perf-kpi-cache-stores');
 
       if (elLastRender) elLastRender.textContent = `${lastRender.toFixed(1)} ms`;
-      if (elAvgRender) elAvgRender.textContent = `Promedio: ${avgRender.toFixed(1)} ms • ${avgRender < 30 ? '60 FPS' : '30 FPS'}`;
-      if (elBqQueries) elBqQueries.textContent = String(bqCount);
+      if (elAvgRender) elAvgRender.textContent = `Promedio: ${avgRender.toFixed(1)} ms`;
+      if (elRenderStatus) {
+        if (lastRender < 30) {
+          elRenderStatus.textContent = 'Fluido';
+          elRenderStatus.style.color = '#059669';
+        } else if (lastRender < 200) {
+          elRenderStatus.textContent = 'Óptimo';
+          elRenderStatus.style.color = '#0284c7';
+        } else {
+          elRenderStatus.textContent = 'Pesado';
+          elRenderStatus.style.color = '#dc2626';
+        }
+      }
+
+      if (elBqStatus) elBqStatus.textContent = `${bqCount} Consulta${bqCount === 1 ? '' : 's'}`;
       if (elBqBytes) {
         const totalBqBytes = parseInt(sessionStorage.getItem('mapster_bq_bytes') || '0', 10);
         if (typeof fmtBytesMes === 'function') {
@@ -353,10 +426,11 @@
           elBqBytes.textContent = `${(totalBqBytes / (1024 * 1024)).toFixed(1)} MB facturados`;
         }
       }
-      if (elSheetsLat) elSheetsLat.textContent = `${lastSheetsLat.toFixed(0)} ms`;
-      if (elSheetsCalls) elSheetsCalls.textContent = `${sheetsLogs.length} peticiones realizadas`;
-      if (elCacheItems) elCacheItems.textContent = `${cachePolysCount} bloques en RAM`;
-      if (elCacheStores) elCacheStores.textContent = `${allWarehouses ? allWarehouses.length : 270} tiendas disponibles`;
+      if (elCacheStores) elCacheStores.textContent = `${allWarehouses ? allWarehouses.length : 270} tiendas en RAM`;
+
+      updateLiveZoomTelemetry();
+      updateLiveFpsDom();
+      syncPerfLogsContent();
 
       // Contadores en botones de filtro
       const cntAll = document.getElementById('perf-count-all');
