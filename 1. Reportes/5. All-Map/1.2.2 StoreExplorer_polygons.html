@@ -3942,9 +3942,9 @@
       const brightColor = brightenColorForBlackLine(arrowColor);
       const sym = {
         path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-        scale: 1.55, // Tamaño nítido y claro dentro del cable
-        strokeColor: isRings ? '#000000' : '#ffffff', // Borde blanco nítido en modo normal o negro fino en anillos
-        strokeWeight: 1.1,
+        scale: 0.90, // Calibrado para encajar 100% dentro del trazo sin sobresalir de los bordes
+        strokeColor: isRings ? '#000000' : '#ffffff',
+        strokeWeight: 0.5,
         fillColor: isRings ? '#ffffff' : brightColor, // Tono claro y brillante del color del shape
         fillOpacity: 1.0
       };
@@ -4086,7 +4086,7 @@
           path: closedPath,
           strokeColor: cableStrokeColor,
           strokeOpacity: 0.95,
-          strokeWeight: 4.2,
+          strokeWeight: 5.2,
           map: map,
           zIndex: 200,
           clickable: false,
@@ -4094,7 +4094,7 @@
             {
               icon: arrowSymbol,
               offset: '0%',
-              repeat: '14px'
+              repeat: '13px'
             }
           ]
         });
@@ -4141,15 +4141,15 @@
 
       boundaryAnimationTimer = setInterval(() => {
         if (boundaryCablePolylines.size === 0) return;
-        // Velocidad adaptativa al zoom: mucho más lenta al acercarse para que no acelere
+        // Velocidad ultra lenta, suave y constante adaptada al zoom
         const currentZoom = (typeof map !== 'undefined' && map && map.getZoom) ? map.getZoom() : 14;
-        let step = 0.040;
-        if (currentZoom >= 16) step = 0.010;
-        else if (currentZoom === 15) step = 0.016;
-        else if (currentZoom === 14) step = 0.024;
-        else if (currentZoom === 13) step = 0.038;
-        else if (currentZoom === 12) step = 0.050;
-        else step = 0.065;
+        let step = 0.020;
+        if (currentZoom >= 16) step = 0.005;
+        else if (currentZoom === 15) step = 0.008;
+        else if (currentZoom === 14) step = 0.012;
+        else if (currentZoom === 13) step = 0.018;
+        else if (currentZoom === 12) step = 0.025;
+        else step = 0.035;
 
         boundaryAnimOffset = (boundaryAnimOffset + step) % 100;
         const offsetStr = boundaryAnimOffset.toFixed(2) + '%';
@@ -4163,13 +4163,13 @@
                 {
                   icon: getBoundaryCableArrowSymbol(arrowCol),
                   offset: offsetStr,
-                  repeat: '14px'
+                  repeat: '13px'
                 }
               ]);
             }
           });
         });
-      }, 85);
+      }, 90);
     }
 
     function stopBoundaryCableAnimation() {
