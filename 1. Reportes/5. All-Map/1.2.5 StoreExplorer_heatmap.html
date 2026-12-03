@@ -5,9 +5,9 @@
       const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
       if (z <= 10) return 8;
       if (z === 11) return 10;
-      if (z === 12) return 12;
-      if (z === 13) return 14; // Más nítido y quirúrgico a zoom 13
-      if (z === 14) return 18; // Radio afinado para no empastar puntos contiguos
+      if (z === 12) return 13;
+      if (z === 13) return 15; // Equilibrado y nítido a zoom 13
+      if (z === 14) return 18;
       if (z === 15) return 24;
       if (z === 16) return 30;
       if (z === 17) return 38;
@@ -16,35 +16,33 @@
 
     function getDynamicHeatmapMaxIntensity(zoom, layerType = 'peya_maus', pointCount = 1000) {
       const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
-      let base = 42; // Base elevada para mayor contraste y discriminación visual
-      if (layerType === 'orders') base = 32;
-      else if (layerType === 'dmart_maus') base = 28;
-      else if (layerType === 'penetration') base = 52;
-      else if (layerType === 'frequency') base = 34;
+      let base = 30;
+      if (layerType === 'orders') base = 22;
+      else if (layerType === 'dmart_maus') base = 20;
+      else if (layerType === 'penetration') base = 40;
+      else if (layerType === 'frequency') base = 25;
 
-      // Curva calibrada con percentiles elevados:
-      // A partir de zoom 13, maxIntensity se eleva drásticamente para evitar que todo se pinte de amarillo.
-      // El amarillo/ámbar solo aparece en el percentil superior (>76%) y el rojo PeYa en el percentil extremo (>92%).
-      if (z >= 16) return base;
-      if (z === 15) return Math.round(base * 2.2);   // ~92
-      if (z === 14) return Math.round(base * 5.2);   // ~218
-      if (z === 13) return Math.round(base * 12.5);  // ~525 (aumentado para total nitidez en zoom 13)
-      if (z === 12) return Math.round(base * 28.0);  // ~1176
-      if (z === 11) return Math.round(base * 58.0);  // ~2436
-      return Math.round(base * 110.0);
+      // Restaurado exactamente lo que funcionaba bien para zoom <= 12:
+      if (z <= 10) return Math.round(base * 80.0);  // ~2400
+      if (z === 11) return Math.round(base * 38.0);  // ~1140
+      if (z === 12) return Math.round(base * 16.0);  // ~480 (el valor que estaba bien)
+
+      // Para zoom 13 hacia arriba: escala progresiva que evita colapsar y no empasta en amarillo
+      if (z === 13) return Math.round(base * 9.5);   // ~285 (en vez de 195 que saturaba)
+      if (z === 14) return Math.round(base * 5.0);   // ~150 (en vez de 84)
+      if (z === 15) return Math.round(base * 2.8);   // ~84 (en vez de 39)
+      return Math.round(base * 1.6);                 // ~48
     }
 
-    // Gradiente perceptual calibrado con percentiles elevados:
-    // La mayoría de la cobertura se muestra en cian/esmeralda; el amarillo/ámbar se reserva
-    // exclusivamente para el percentil superior (>76%), naranja (>86%) y Rojo PeYa para el foco (>93%)
+    // Gradiente perceptual calibrado con gama cromática completa (Cian, Verde, Ámbar, Naranja, Rojo y Púrpura)
     const PEYA_PERCEPTUAL_GRADIENT = [
       'rgba(15, 23, 42, 0)',       // 0%: Transparente
-      'rgba(14, 165, 233, 0.30)',  // 18%: Cian suave (zonas de baja concentración)
-      'rgba(16, 185, 129, 0.65)',  // 48%: Verde esmeralda (densidad media/habitual)
-      'rgba(245, 158, 11, 0.90)',  // 76%: Ámbar dorado (solo percentil alto P76+)
-      'rgba(251, 146, 60, 0.96)',  // 86%: Naranja cálido (densidad superior P86+)
-      'rgba(234, 4, 78, 1.0)',     // 93%: Rojo PeYa (foco de alta concentración P93+)
-      'rgba(192, 38, 211, 1.0)'    // 98%: Fucsia / Púrpura neón (hotspots extremos P98+)
+      'rgba(14, 165, 233, 0.40)',  // 15%: Cian Frío Suave
+      'rgba(16, 185, 129, 0.70)',  // 38%: Verde Esmeralda (densidad moderada)
+      'rgba(245, 158, 11, 0.88)',  // 65%: Ámbar Dorado (volumen habitual alto)
+      'rgba(251, 146, 60, 0.94)',  // 78%: Naranja Cálido
+      'rgba(234, 4, 78, 0.98)',    // 88%: Rojo Coral PeYa (foco principal)
+      'rgba(168, 85, 247, 1.0)'    // 98%: Púrpura Neón (hotspots extremos)
     ];
 
     gHeatmapLayer = gHeatmapLayer || null;
@@ -1901,75 +1899,52 @@
           this.offscreenCtx.clearRect(0, 0, sW, sH);
         }
 
-        // Radio dinámico adaptativo para que no se empaste al alejar el zoom:
-        let baseR = 18;
-        if (zoom <= 10) baseR = 10;
-        else if (zoom <= 12) baseR = 13;
-        else if (zoom <= 14) baseR = 16; // Más nítido y quirúrgico a zoom 13-14
-        else if (zoom >= 16) baseR = 24;
+        // Radio dinámico adaptativo para que no se empaste al alejar o acercar el zoom:
+        let baseR = 16;
+        let zoomDensityScale = 1.0;
+        if (zoom <= 10) {
+          baseR = 12;
+          zoomDensityScale = 1.0;
+        } else if (zoom <= 12) {
+          baseR = 16;
+          zoomDensityScale = 1.0; // Idéntico a como estaba antes (gama completa activa)
+        } else if (zoom === 13) {
+          baseR = 14;
+          zoomDensityScale = 0.72; // Calibrado para zoom 13 para no empastar todo en amarillo
+        } else if (zoom === 14) {
+          baseR = 16;
+          zoomDensityScale = 0.58;
+        } else {
+          baseR = 20;
+          zoomDensityScale = 0.45;
+        }
 
         this._updateBrush(baseR);
         const brush = this.brushCanvas;
 
-        // Normalización de intensidad: umbrales elevados para evitar saturación amarilla
+        // Normalización de intensidad:
         const count = Math.max(30, visiblePoints.length);
-        const basePointAlpha = Math.min(0.08, Math.max(0.005, 30 / count));
+        const basePointAlpha = Math.min(0.14, Math.max(0.010, 55 / count)) * zoomDensityScale;
 
-        // CONSOLIDACIÓN ESPACIAL POR PANTALLA:
-        // Si hay más de 2.500 puntos visibles, agrupar puntos que caen en la misma celda de ~3.5px
-        // Esto reduce 70.000 puntos a ~3.500 operaciones de dibujo, acelerando el render 20x a 60 FPS
-        if (visiblePoints.length > 2500) {
-          const binSize = 3.2;
-          const bins = new Map();
-          for (let i = 0; i < visiblePoints.length; i++) {
-            const pt = visiblePoints[i];
-            const loc = pt.latLng || pt.location || (pt.lat !== undefined ? new google.maps.LatLng(pt.lat, pt.lng) : pt);
-            const pixel = overlayProjection.fromLatLngToDivPixel(loc);
-            if (!pixel) continue;
+        for (let i = 0; i < visiblePoints.length; i++) {
+          const pt = visiblePoints[i];
+          const loc = pt.latLng || pt.location || (pt.lat !== undefined ? new google.maps.LatLng(pt.lat, pt.lng) : pt);
+          const pixel = overlayProjection.fromLatLngToDivPixel(loc);
+          if (!pixel) continue;
 
-            const px = (pixel.x - left) * scale;
-            const py = (pixel.y - top) * scale;
-            const bKey = `${Math.round(px / binSize)}_${Math.round(py / binSize)}`;
+          const px = (pixel.x - left) * scale;
+          const py = (pixel.y - top) * scale;
 
-            const rawW = Number(pt.rawVal !== undefined ? pt.rawVal : (pt.weight || 1));
-            if (rawW <= 0) continue;
+          // Usar el valor real y el peso calculados específicamente para la métrica activa
+          const rawW = Number(pt.rawVal !== undefined ? pt.rawVal : (pt.weight || 1));
+          if (rawW <= 0) continue; // Si para esta métrica no tiene valor (ej. 0 órdenes), NO emite calor
 
-            const existing = bins.get(bKey);
-            if (!existing) {
-              bins.set(bKey, { px, py, weight: rawW });
-            } else {
-              existing.weight += rawW;
-            }
-          }
+          const wFactor = Math.min(2.5, Math.max(0.7, Math.sqrt(rawW)));
+          const ptAlpha = Math.min(0.24, basePointAlpha * wFactor);
+          const ptR = baseR * (0.85 + Math.min(0.4, wFactor * 0.15));
 
-          bins.forEach(b => {
-            const wFactor = Math.min(2.5, Math.max(0.7, Math.sqrt(b.weight)));
-            const ptAlpha = Math.min(0.20, basePointAlpha * wFactor);
-            const ptR = baseR * (0.85 + Math.min(0.35, wFactor * 0.12));
-
-            this.offscreenCtx.globalAlpha = ptAlpha;
-            this.offscreenCtx.drawImage(brush, b.px - ptR, b.py - ptR, ptR * 2, ptR * 2);
-          });
-        } else {
-          for (let i = 0; i < visiblePoints.length; i++) {
-            const pt = visiblePoints[i];
-            const loc = pt.latLng || pt.location || (pt.lat !== undefined ? new google.maps.LatLng(pt.lat, pt.lng) : pt);
-            const pixel = overlayProjection.fromLatLngToDivPixel(loc);
-            if (!pixel) continue;
-
-            const px = (pixel.x - left) * scale;
-            const py = (pixel.y - top) * scale;
-
-            const rawW = Number(pt.rawVal !== undefined ? pt.rawVal : (pt.weight || 1));
-            if (rawW <= 0) continue;
-
-            const wFactor = Math.min(2.5, Math.max(0.7, Math.sqrt(rawW)));
-            const ptAlpha = Math.min(0.20, basePointAlpha * wFactor);
-            const ptR = baseR * (0.85 + Math.min(0.35, wFactor * 0.12));
-
-            this.offscreenCtx.globalAlpha = ptAlpha;
-            this.offscreenCtx.drawImage(brush, px - ptR, py - ptR, ptR * 2, ptR * 2);
-          }
+          this.offscreenCtx.globalAlpha = ptAlpha;
+          this.offscreenCtx.drawImage(brush, px - ptR, py - ptR, ptR * 2, ptR * 2);
         }
         this.offscreenCtx.globalAlpha = 1.0;
 
@@ -2020,16 +1995,11 @@
         pCanvas.height = 256;
         const pCtx = pCanvas.getContext('2d');
         const grad = pCtx.createLinearGradient(0, 0, 0, 256);
-        
-        // Percentiles calibrados para evitar empastado en amarillo a zoom 13+
-        grad.addColorStop(0.00, 'rgba(15, 23, 42, 0)');
-        grad.addColorStop(0.18, 'rgba(14, 165, 233, 0.30)');
-        grad.addColorStop(0.48, 'rgba(16, 185, 129, 0.65)');
-        grad.addColorStop(0.76, 'rgba(245, 158, 11, 0.90)'); // Solo a partir del 76% entra el amarillo/ámbar
-        grad.addColorStop(0.86, 'rgba(251, 146, 60, 0.95)');
-        grad.addColorStop(0.93, 'rgba(234, 4, 78, 1.0)');
-        grad.addColorStop(1.00, 'rgba(192, 38, 211, 1.0)');
-
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        const step = 1 / Math.max(1, gradColors.length - 1);
+        gradColors.forEach((c, idx) => {
+          grad.addColorStop(Math.min(1, idx * step), c);
+        });
         pCtx.fillStyle = grad;
         pCtx.fillRect(0, 0, 1, 256);
         const pData = pCtx.getImageData(0, 0, 1, 256).data;
