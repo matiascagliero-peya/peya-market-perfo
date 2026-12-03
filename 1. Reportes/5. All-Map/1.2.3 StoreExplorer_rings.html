@@ -4,29 +4,29 @@
     var currentRingSectorPartition = '360'; // '360' | '4' | '8'
 
     const SECTOR_DEFINITIONS_4 = [
-      { key: 'N', name: 'Norte', startDeg: 315, endDeg: 45, icon: '⬆️', colorShift: '#0284c7' },
-      { key: 'E', name: 'Este',  startDeg: 45,  endDeg: 135, icon: '➡️', colorShift: '#10b981' },
-      { key: 'S', name: 'Sur',   startDeg: 135, endDeg: 225, icon: '⬇️', colorShift: '#f59e0b' },
-      { key: 'O', name: 'Oeste', startDeg: 225, endDeg: 315, icon: '⬅️', colorShift: '#ea044e' }
+      { key: 'N', name: 'Norte', startDeg: 315, endDeg: 45, icon: 'N', colorShift: '#0284c7' },
+      { key: 'E', name: 'Este',  startDeg: 45,  endDeg: 135, icon: 'E', colorShift: '#10b981' },
+      { key: 'S', name: 'Sur',   startDeg: 135, endDeg: 225, icon: 'S', colorShift: '#f59e0b' },
+      { key: 'O', name: 'Oeste', startDeg: 225, endDeg: 315, icon: 'O', colorShift: '#ea044e' }
     ];
 
     // Los 4 cuadrantes cardinales divididos exactamente en dos mitades (8 subdivisiones angulares de 45°)
     const SECTOR_SUBDIVISIONS = [
       // Cuadrante Norte cortado en dos (N1 oeste, N2 este)
-      { key: 'N1', subKey: 'N1', name: 'Norte (Oeste)', cardinalKey: 'N', cardinalName: 'Norte', startDeg: 315, endDeg: 360, icon: '⬆️', urbanWeight: 0.42 },
-      { key: 'N2', subKey: 'N2', name: 'Norte (Este)',  cardinalKey: 'N', cardinalName: 'Norte', startDeg: 0,   endDeg: 45,  icon: '⬆️', urbanWeight: 0.58 },
+      { key: 'N1', subKey: 'N1', name: 'Norte (Oeste)', cardinalKey: 'N', cardinalName: 'Norte', startDeg: 315, endDeg: 360, icon: 'N1', urbanWeight: 0.42 },
+      { key: 'N2', subKey: 'N2', name: 'Norte (Este)',  cardinalKey: 'N', cardinalName: 'Norte', startDeg: 0,   endDeg: 45,  icon: 'N2', urbanWeight: 0.58 },
 
       // Cuadrante Este cortado en dos (E1 norte, E2 sur)
-      { key: 'E1', subKey: 'E1', name: 'Este (Norte)',  cardinalKey: 'E', cardinalName: 'Este',  startDeg: 45,  endDeg: 90,  icon: '➡️', urbanWeight: 0.62 },
-      { key: 'E2', subKey: 'E2', name: 'Este (Sur)',    cardinalKey: 'E', cardinalName: 'Este',  startDeg: 90,  endDeg: 135, icon: '➡️', urbanWeight: 0.38 },
+      { key: 'E1', subKey: 'E1', name: 'Este (Norte)',  cardinalKey: 'E', cardinalName: 'Este',  startDeg: 45,  endDeg: 90,  icon: 'E1', urbanWeight: 0.62 },
+      { key: 'E2', subKey: 'E2', name: 'Este (Sur)',    cardinalKey: 'E', cardinalName: 'Este',  startDeg: 90,  endDeg: 135, icon: 'E2', urbanWeight: 0.38 },
 
       // Cuadrante Sur cortado en dos (S1 este, S2 oeste)
-      { key: 'S1', subKey: 'S1', name: 'Sur (Este)',    cardinalKey: 'S', cardinalName: 'Sur',   startDeg: 135, endDeg: 180, icon: '⬇️', urbanWeight: 0.44 },
-      { key: 'S2', subKey: 'S2', name: 'Sur (Oeste)',   cardinalKey: 'S', cardinalName: 'Sur',   startDeg: 180, endDeg: 225, icon: '⬇️', urbanWeight: 0.56 },
+      { key: 'S1', subKey: 'S1', name: 'Sur (Este)',    cardinalKey: 'S', cardinalName: 'Sur',   startDeg: 135, endDeg: 180, icon: 'S1', urbanWeight: 0.44 },
+      { key: 'S2', subKey: 'S2', name: 'Sur (Oeste)',   cardinalKey: 'S', cardinalName: 'Sur',   startDeg: 180, endDeg: 225, icon: 'S2', urbanWeight: 0.56 },
 
       // Cuadrante Oeste cortado en dos (O1 sur, O2 norte)
-      { key: 'O1', subKey: 'O1', name: 'Oeste (Sur)',   cardinalKey: 'O', cardinalName: 'Oeste', startDeg: 225, endDeg: 270, icon: '⬅️', urbanWeight: 0.39 },
-      { key: 'O2', subKey: 'O2', name: 'Oeste (Norte)', cardinalKey: 'O', cardinalName: 'Oeste', startDeg: 270, endDeg: 315, icon: '⬅️', urbanWeight: 0.61 }
+      { key: 'O1', subKey: 'O1', name: 'Oeste (Sur)',   cardinalKey: 'O', cardinalName: 'Oeste', startDeg: 225, endDeg: 270, icon: 'O1', urbanWeight: 0.39 },
+      { key: 'O2', subKey: 'O2', name: 'Oeste (Norte)', cardinalKey: 'O', cardinalName: 'Oeste', startDeg: 270, endDeg: 315, icon: 'O2', urbanWeight: 0.61 }
     ];
 
     function getGeodesicDestination(lng, lat, distKm, bearingDeg) {

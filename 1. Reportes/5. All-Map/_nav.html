@@ -530,8 +530,8 @@
 
   <div class="header-actions">
     <!-- Selector Rápido de Escala de Interfaz / Zoom (80% por defecto) -->
-    <button type="button" id="btn-ui-scale" class="theme-toggle-btn" onclick="cycleUiZoomScale()" title="Escala de Interfaz (Zoom). Clic para alternar entre 80%, 90% y 100%" style="font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700;">
-      <span>🔍</span>
+    <button type="button" id="btn-ui-scale" class="theme-toggle-btn" onclick="cycleUiZoomScale()" title="Escala de Interfaz (Zoom). Clic para alternar entre 80%, 90% y 100%" style="font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; display:inline-flex; align-items:center; gap:4px;">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
       <span id="lbl-ui-scale">80%</span>
     </button>
 
@@ -983,7 +983,7 @@
       <span id="debug-status-pill" style="font-size:9px; background:rgba(56,189,248,0.15); color:#38bdf8; padding:1px 5px; border-radius:4px;">Activo</span>
     </div>
     <div style="display:flex; align-items:center; gap:5px;">
-      <button type="button" onclick="if(typeof openPerformanceProfiler==='function') openPerformanceProfiler();" style="background:#0284c7; color:#ffffff; border:none; padding:2px 7px; border-radius:4px; font-size:9px; font-weight:700; cursor:pointer;" title="Abrir Monitor de Rendimiento y Benchmarks">⚡ Métricas</button>
+      <button type="button" onclick="if(typeof openPerformanceProfiler==='function') openPerformanceProfiler();" style="background:#0284c7; color:#ffffff; border:none; padding:2px 7px; border-radius:4px; font-size:9px; font-weight:700; cursor:pointer;" title="Abrir Monitor de Rendimiento y Benchmarks">Métricas</button>
       <button type="button" onclick="copyLiveDebugLog()" style="background:#334155; color:#f8fafc; border:none; padding:2px 7px; border-radius:4px; font-size:9px; cursor:pointer;" title="Copiar logs">Copiar</button>
       <button type="button" onclick="forceManualDataReload()" style="background:#ea044e; color:#ffffff; border:none; padding:2px 7px; border-radius:4px; font-size:9px; font-weight:700; cursor:pointer;" title="Recargar">Reintentar</button>
       <button type="button" onclick="toggleLiveDebugPanel(false)" style="background:transparent; color:#94a3b8; border:none; padding:0 3px; font-size:14px; font-weight:700; cursor:pointer;" title="Cerrar">&times;</button>
@@ -1017,10 +1017,10 @@
       <div>
         <label style="display:block; font-size:10.5px; font-weight:700; color:var(--text-sheet-title, #0f172a); margin-bottom:4px;">Tipo de Entrada</label>
         <select id="fb-type" style="width:100%; font-size:11.5px; padding:6px 8px; border-radius:6px; background:var(--bg-sheet-bar, #f8fafc); border:1px solid var(--border-sheet, #cbd5e1); color:var(--text-sheet-title, #0f172a); outline:none; font-family:'Outfit',sans-serif;">
-          <option value="error">🐞 Reportar un Error o Bug</option>
-          <option value="data">📊 Datos / Métricas a revisar (ej. Covered MAUs, Tiendas)</option>
-          <option value="feature">💡 Sugerir nueva funcionalidad o herramienta</option>
-          <option value="general">💬 Comentario o feedback general</option>
+          <option value="error">Reportar un Error o Bug</option>
+          <option value="data">Datos / Métricas a revisar (ej. Covered MAUs, Tiendas)</option>
+          <option value="feature">Sugerir nueva funcionalidad o herramienta</option>
+          <option value="general">Comentario o feedback general</option>
         </select>
       </div>
 

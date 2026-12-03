@@ -481,8 +481,8 @@
 
             <!-- Indicador de Transición Automática de Zoom -->
             <div style="font-size:8.5px; color:var(--text-sheet-muted); margin-bottom:5px; display:flex; align-items:center; justify-content:space-between; font-weight:600;">
-              <span style="color:#0284c7;">🔍 Cerca (Zoom &ge; 15): <b>Por Cuadra</b></span>
-              <span style="color:#ea044e;">🌐 Lejos (Zoom &le; 14): <b>Térmico</b></span>
+              <span style="color:#0284c7;">Cerca (Zoom &ge; 15): <b>Por Cuadra</b></span>
+              <span style="color:#ea044e;">Lejos (Zoom &le; 14): <b>Térmico</b></span>
             </div>
 
             <div style="display:flex; justify-content:space-between; align-items:center; font-size:9px; font-weight:700; color:var(--text-sheet-title);">
@@ -525,7 +525,7 @@
             <!-- ── REGISTRO PERMANENTE DE CONSUMO BIGQUERY ── -->
             <div id="heatmap-last-bq-box" style="display:none; margin-top:6px; padding:5px 7px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.25); border-radius:5px; font-size:9px; color:#10b981; font-family:'JetBrains Mono',monospace;">
               <div style="font-weight:800; font-size:9.5px; margin-bottom:2px; display:flex; justify-content:space-between; align-items:center;">
-                <span>✓ Última Query BigQuery:</span>
+                <span>Última Query BigQuery:</span>
                 <span id="heatmap-last-bq-time" style="font-size:8px; opacity:0.8;">—</span>
               </div>
               <div id="heatmap-last-bq-details">—</div>
@@ -545,10 +545,10 @@
               </div>
               <div style="display:flex; gap:4px;">
                 <button type="button" id="btn-load-saved-zone-memory" onclick="loadCachedPointsInCurrentView()" style="display:none; flex:1; padding:3px 6px; font-size:8.5px; font-weight:800; border-radius:4px; border:1px solid #0284c7; background:#0284c7; color:#ffffff; cursor:pointer;" title="Proyectar puntos guardados de esta zona sin consultar BigQuery">
-                  ⚡ Proyectar desde Memoria (0 MB)
+                  Proyectar desde Memoria (0 MB)
                 </button>
                 <button type="button" id="btn-clear-heatmap-memory" onclick="clearAllHeatmapMemory()" style="display:none; padding:3px 6px; font-size:8.5px; font-weight:700; border-radius:4px; border:1px solid rgba(239,68,68,0.3); background:transparent; color:#ef4444; cursor:pointer;" title="Borrar datos cacheados para liberar espacio">
-                  🗑️ Vaciar
+                  Vaciar
                 </button>
               </div>
             </div>
@@ -1375,11 +1375,11 @@
       <div class="perf-toolbar">
         <div class="perf-filter-group">
           <button type="button" class="perf-filter-btn active" onclick="filterPerfLogs('ALL', this)">Todos (<span id="perf-count-all">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('RENDER', this)">⚡ Render & Mapa (<span id="perf-count-render">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('BIGQUERY', this)">📊 BigQuery (<span id="perf-count-bq">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('SHEETS', this)">📄 Sheets API (<span id="perf-count-sheets">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('CACHE', this)">💾 Memoria & Caché (<span id="perf-count-cache">0</span>)</button>
-          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('ERROR', this)">⚠️ Alertas & Errores (<span id="perf-count-errors">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('RENDER', this)">Render & Mapa (<span id="perf-count-render">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('BIGQUERY', this)">BigQuery (<span id="perf-count-bq">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('SHEETS', this)">Sheets API (<span id="perf-count-sheets">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('CACHE', this)">Memoria & Caché (<span id="perf-count-cache">0</span>)</button>
+          <button type="button" class="perf-filter-btn" onclick="filterPerfLogs('ERROR', this)">Alertas & Errores (<span id="perf-count-errors">0</span>)</button>
         </div>
 
         <div style="display:flex; align-items:center; gap:8px;">

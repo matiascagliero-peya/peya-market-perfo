@@ -860,17 +860,17 @@
       const matching = findBestMatchingCachedZone(bounds, getCurrentActiveMonth());
 
       if (matching) {
-        statusText.innerHTML = `🟢 <b>${matching.zoneLabel}</b> guardada en tu memoria (${matching.pointsCount.toLocaleString('es-AR')} domicilios • 0 MB BQ)`;
+        statusText.innerHTML = `<b>${matching.zoneLabel}</b> guardada en tu memoria (${matching.pointsCount.toLocaleString('es-AR')} domicilios • 0 MB BQ)`;
         if (btnLoad) {
           btnLoad.style.display = 'inline-block';
-          btnLoad.textContent = `⚡ Cargar ${matching.zoneLabel} (${matching.pointsCount.toLocaleString('es-AR')} pts • 0 MB)`;
+          btnLoad.textContent = `Cargar ${matching.zoneLabel} (${matching.pointsCount.toLocaleString('es-AR')} pts • 0 MB)`;
         }
       } else {
         const latest = metaIndex[0];
-        statusText.innerHTML = `💾 Tenés <b>${totalZones} zona(s)</b> guardadas (${totalPoints.toLocaleString('es-AR')} domicilios totales). Última: <b>${latest.zoneLabel}</b>.`;
+        statusText.innerHTML = `Tenés <b>${totalZones} zona(s)</b> guardadas (${totalPoints.toLocaleString('es-AR')} domicilios totales). Última: <b>${latest.zoneLabel}</b>.`;
         if (btnLoad) {
           btnLoad.style.display = 'inline-block';
-          btnLoad.textContent = `🚀 Ir a ${latest.zoneLabel} y Cargar (${latest.pointsCount.toLocaleString('es-AR')} pts • 0 MB)`;
+          btnLoad.textContent = `Ir a ${latest.zoneLabel} y Cargar (${latest.pointsCount.toLocaleString('es-AR')} pts • 0 MB)`;
         }
       }
     };
@@ -1010,10 +1010,10 @@
         banner.style.borderColor = 'rgba(16,185,129,0.5)';
         banner.style.color = '#10b981';
         if (bannerDot) bannerDot.style.background = '#10b981';
-        if (bannerText) bannerText.textContent = `✓ ${rawPoints.length.toLocaleString('es-AR')} domicilios cargados de tu memoria interna (${zone ? zone.zoneLabel : 'Zona'}) • 0 MB BQ`;
+        if (bannerText) bannerText.textContent = `${rawPoints.length.toLocaleString('es-AR')} domicilios cargados de tu memoria interna (${zone ? zone.zoneLabel : 'Zona'}) • 0 MB BQ`;
       }
 
-      showToast(`✓ ${rawPoints.length.toLocaleString('es-AR')} domicilios cargados desde tu memoria interna (0 MB BigQuery)`, 'success');
+      showToast(`${rawPoints.length.toLocaleString('es-AR')} domicilios cargados desde tu memoria interna (0 MB BigQuery)`, 'success');
       updateHeatmapMemoryStatusUI();
     }
 
@@ -1194,7 +1194,7 @@
 
         const srcBadge = document.getElementById('heatmap-data-source-badge');
         if (srcBadge) {
-          srcBadge.textContent = '✓ Censo 100% Real (BigQuery GPS)';
+          srcBadge.textContent = 'Censo 100% Real (BigQuery GPS)';
           srcBadge.style.color = '#10b981';
           srcBadge.style.background = 'rgba(16,185,129,0.12)';
           srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
@@ -1202,7 +1202,7 @@
 
         const pill = document.getElementById('map-heatmap-bq-pill');
         const pillText = document.getElementById('map-heatmap-bq-pill-text');
-        if (pillText) pillText.textContent = `✓ ${totalUsers.toLocaleString('es-AR')} usuarios (100% Censado • ${cachedRaw.length.toLocaleString('es-AR')} domicilios)`;
+        if (pillText) pillText.textContent = `${totalUsers.toLocaleString('es-AR')} usuarios (100% Censado • ${cachedRaw.length.toLocaleString('es-AR')} domicilios)`;
         if (pill) {
           pill.style.borderColor = '#10b981';
           pill.style.color = '#10b981';
@@ -1216,7 +1216,7 @@
           banner.style.borderColor = 'rgba(16,185,129,0.5)';
           banner.style.color = '#10b981';
           if (bannerDot) bannerDot.style.background = '#10b981';
-          if (bannerText) bannerText.textContent = `✓ CENSO 100% COMPLETO (BIGQUERY GPS) • ${totalUsers.toLocaleString('es-AR')} usuarios censados en ${cachedRaw.length.toLocaleString('es-AR')} domicilios (0 omitidos • Caché Local • 0 MB)`;
+          if (bannerText) bannerText.textContent = `CENSO 100% COMPLETO (BIGQUERY GPS) • ${totalUsers.toLocaleString('es-AR')} usuarios censados en ${cachedRaw.length.toLocaleString('es-AR')} domicilios (0 omitidos • Caché Local • 0 MB)`;
         }
 
         // Dibujar marco perimetral visual en forma de cuadrado del área censada por BigQuery
@@ -1266,7 +1266,7 @@
                 // Mostrar exactamente los puntos cargados en la barra lateral
                 const srcBadge = document.getElementById('heatmap-data-source-badge');
                 if (srcBadge) {
-                  srcBadge.textContent = '✓ Censo 100% Real (BigQuery GPS)';
+                  srcBadge.textContent = 'Censo 100% Real (BigQuery GPS)';
                   srcBadge.style.color = '#10b981';
                   srcBadge.style.background = 'rgba(16,185,129,0.12)';
                   srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
@@ -1282,7 +1282,7 @@
 
                 // Mostrar en la píldora superior flotante
                 if (pillText) {
-                  pillText.textContent = `✓ ${totalUsers.toLocaleString('es-AR')} usuarios (100% Censado • ${realPoints.length.toLocaleString('es-AR')} domicilios)`;
+                  pillText.textContent = `${totalUsers.toLocaleString('es-AR')} usuarios (100% Censado • ${realPoints.length.toLocaleString('es-AR')} domicilios)`;
                 }
                 if (pill) {
                   pill.style.borderColor = '#10b981';
@@ -1298,7 +1298,7 @@
                   banner.style.borderColor = 'rgba(16,185,129,0.5)';
                   banner.style.color = '#10b981';
                   if (bannerDot) bannerDot.style.background = '#10b981';
-                  bannerText.textContent = `✓ CENSO 100% COMPLETO (BIGQUERY GPS) • ${totalUsers.toLocaleString('es-AR')} usuarios censados en ${realPoints.length.toLocaleString('es-AR')} domicilios (0 omitidos • ${mb} MB • ${slots} Slots)`;
+                  bannerText.textContent = `CENSO 100% COMPLETO (BIGQUERY GPS) • ${totalUsers.toLocaleString('es-AR')} usuarios censados en ${realPoints.length.toLocaleString('es-AR')} domicilios (0 omitidos • ${mb} MB • ${slots} Slots)`;
                 }
 
                 // Guardar permanentemente en la caja de última consulta en la barra lateral
@@ -1323,7 +1323,7 @@
                 // Mostrar la ventana fija con las ubicaciones y métricas del área censada por BigQuery
                 renderHeatmapCalculatedSummaryCard(payload, realPoints, totalUsers, mb, slots);
 
-                showToast(`✓ BigQuery completado y guardado en almacenamiento local: ${realPoints.length.toLocaleString('es-AR')} domicilios reales cargados (${mb} MB procesados • ${slots} Slots)`, 'success');
+                showToast(`BigQuery completado y guardado en almacenamiento local: ${realPoints.length.toLocaleString('es-AR')} domicilios reales cargados (${mb} MB procesados • ${slots} Slots)`, 'success');
               } else {
                 showToast(res && res.error ? `Aviso BigQuery: ${res.error}` : 'No se encontraron coordenadas en esta vista', 'warning');
                 window.logLiveDebug(`Aviso BigQuery: ${res ? res.error || '0 coordenadas' : 'Sin respuesta'}`, 'warn');
@@ -1538,7 +1538,7 @@
         window.IS_USING_REAL_BQ_HEATMAP = true;
 
         if (srcBadge) {
-          srcBadge.textContent = '✓ Datos Reales (BigQuery GPS)';
+          srcBadge.textContent = 'Datos Reales (BigQuery GPS)';
           srcBadge.style.color = '#10b981';
           srcBadge.style.background = 'rgba(16,185,129,0.12)';
           srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
@@ -1547,7 +1547,7 @@
         const countEl = document.getElementById('heatmap-points-count');
         if (countEl) countEl.textContent = `${reweighted.length.toLocaleString('es-AR')} domicilios (${HEATMAP_METRIC_LABELS[layerType] || layerType})`;
 
-        if (realPillText) realPillText.textContent = `✓ Puntos Reales BQ (${reweighted.length.toLocaleString('es-AR')} domicilios)`;
+        if (realPillText) realPillText.textContent = `Puntos Reales BQ (${reweighted.length.toLocaleString('es-AR')} domicilios)`;
         if (realPill) { realPill.style.borderColor = '#10b981'; realPill.style.color = '#10b981'; }
 
         if (banner) {
@@ -1555,7 +1555,7 @@
           banner.style.borderColor = 'rgba(16,185,129,0.5)';
           banner.style.color = '#10b981';
           if (bannerDot) bannerDot.style.background = '#10b981';
-          if (bannerText) bannerText.textContent = `✓ DATOS REALES • ${reweighted.length.toLocaleString('es-AR')} domicilios con ${HEATMAP_METRIC_LABELS[layerType] || layerType}`;
+          if (bannerText) bannerText.textContent = `DATOS REALES • ${reweighted.length.toLocaleString('es-AR')} domicilios con ${HEATMAP_METRIC_LABELS[layerType] || layerType}`;
         }
 
         createOrUpdateHeatmapLayer(reweighted);
@@ -1593,7 +1593,7 @@
         banner.style.borderColor = 'rgba(2,132,199,0.5)';
         banner.style.color = '#0284c7';
         if (bannerDot) bannerDot.style.background = '#0284c7';
-        if (bannerText) bannerText.textContent = '📍 Presioná [ Calcular Puntos Reales BQ ] para censar y ver la demanda real por cuadra';
+        if (bannerText) bannerText.textContent = 'Presioná [ Calcular Puntos Reales BQ ] para censar y ver la demanda real por cuadra';
       }
 
       if (gHeatmapLayer) {
@@ -1865,7 +1865,7 @@
         }
 
         if (visiblePoints.length === 0) {
-          window.logLiveDebug(`[CanvasHeatmap] ⚠️ 0 puntos visibles en el encuadre actual de la cámara (Total en memoria: ${len.toLocaleString('es-AR')}). Viewport: Lat [${minLat.toFixed(3)}, ${maxLat.toFixed(3)}], Lng [${minLng.toFixed(3)}, ${maxLng.toFixed(3)}]`, 'warn');
+          window.logLiveDebug(`[CanvasHeatmap] [Aviso] 0 puntos visibles en el encuadre actual de la cámara (Total en memoria: ${len.toLocaleString('es-AR')}). Viewport: Lat [${minLat.toFixed(3)}, ${maxLat.toFixed(3)}], Lng [${minLng.toFixed(3)}, ${maxLng.toFixed(3)}]`, 'warn');
           return;
         }
 
@@ -1939,7 +1939,7 @@
           this.ctx.imageSmoothingEnabled = true;
           this.ctx.imageSmoothingQuality = 'high';
           this.ctx.drawImage(this.offscreenCanvas, 0, 0, width, height);
-          window.logLiveDebug(`[CanvasHeatmap] ✓ Capa de calor dibujada exitosamente (${visiblePoints.length.toLocaleString('es-AR')} puntos).`, 'success');
+          window.logLiveDebug(`[CanvasHeatmap] [OK] Capa de calor dibujada exitosamente (${visiblePoints.length.toLocaleString('es-AR')} puntos).`, 'success');
         } catch(e) {
           window.logLiveDebug(`[CanvasHeatmap ERROR] Falló coloreo de píxeles: ${e.message}`, 'error');
           console.error(e);
@@ -2042,7 +2042,7 @@
 
         const hasOverlap = !(pMinLat > cMaxLat || pMaxLat < cMinLat || pMinLng > cMaxLng || pMaxLng < cMinLng);
         if (!hasOverlap) {
-          window.logLiveDebug(`[Heatmap] ⚠️ AVISO: Los ${len.toLocaleString('es-AR')} puntos pertenecen a otra zona fuera de la vista actual. Re-encuadrando automáticamente sobre la zona censada...`, 'warn');
+          window.logLiveDebug(`[Heatmap] [Aviso] Los ${len.toLocaleString('es-AR')} puntos pertenecen a otra zona fuera de la vista actual. Re-encuadrando automáticamente sobre la zona censada...`, 'warn');
           try {
             const dataBounds = new google.maps.LatLngBounds(
               new google.maps.LatLng(pMinLat, pMinLng),
@@ -2102,7 +2102,7 @@
           if (gHeatmapLayer.getMap() !== map) gHeatmapLayer.setMap(map);
         }
 
-        window.logLiveDebug(`[Heatmap] ✓ google.maps.visualization.HeatmapLayer activo con ${mData.length.toLocaleString('es-AR')} puntos (Radio ${dynRadius}px).`, 'success');
+        window.logLiveDebug(`[Heatmap] [OK] google.maps.visualization.HeatmapLayer activo con ${mData.length.toLocaleString('es-AR')} puntos (Radio ${dynRadius}px).`, 'success');
         return gHeatmapLayer;
       } catch(visErr) {
         window.logLiveDebug(`[Heatmap] Falló google.maps.visualization.HeatmapLayer: ${visErr.message}. Usando CanvasHeatmapOverlay...`, 'warn');

@@ -126,7 +126,7 @@
 
     window.addEventListener('unhandledrejection', function(e) {
       const reason = e.reason ? (e.reason.message || e.reason) : 'Promesa rechazada';
-      window.logLiveDebug(`[Unhandled Rejection] ❌ ${reason}`, 'error');
+      window.logLiveDebug(`[Unhandled Rejection] ${reason}`, 'error');
     });
 
     window.copyLiveDebugLog = function() {
@@ -407,13 +407,13 @@
           ? (log.durationMs >= 1000 ? `${(log.durationMs / 1000).toFixed(2)} s` : `${log.durationMs.toFixed(1)} ms`) 
           : '—';
 
-        let statusBadge = `<span style="color:#10b981; font-weight:800; font-size:9.5px;">✓ OK</span>`;
+        let statusBadge = `<span style="color:#10b981; font-weight:800; font-size:9.5px;">OK</span>`;
         if (log.status === 'ERROR') {
-          statusBadge = `<span style="color:#ef4444; font-weight:800; font-size:9.5px;">✕ ERROR</span>`;
+          statusBadge = `<span style="color:#ef4444; font-weight:800; font-size:9.5px;">ERROR</span>`;
         } else if (log.status === 'SLOW') {
-          statusBadge = `<span style="color:#f59e0b; font-weight:800; font-size:9.5px;">⚠️ LENTO</span>`;
+          statusBadge = `<span style="color:#f59e0b; font-weight:800; font-size:9.5px;">LENTO</span>`;
         } else if (log.status === 'FAST') {
-          statusBadge = `<span style="color:#10b981; font-weight:800; font-size:9.5px;">⚡ RÁPIDO</span>`;
+          statusBadge = `<span style="color:#10b981; font-weight:800; font-size:9.5px;">RÁPIDO</span>`;
         }
 
         return `
