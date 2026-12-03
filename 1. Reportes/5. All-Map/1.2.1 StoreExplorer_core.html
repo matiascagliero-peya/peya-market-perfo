@@ -1427,10 +1427,18 @@
       });
 
       map.addListener('dragstart', () => {
+        window._isMapDragging = true;
         if (typeof hideFloatingHoverCard === 'function') {
           hideFloatingHoverCard();
         }
         if (window.disputeInfoWindow) window.disputeInfoWindow.close();
+      });
+
+      map.addListener('dragend', () => {
+        window._isMapDragging = false;
+        if (typeof gHeatmapLayer !== 'undefined' && gHeatmapLayer && typeof gHeatmapLayer.draw === 'function') {
+          gHeatmapLayer.draw();
+        }
       });
 
       map.addListener('dblclick', (e) => {
