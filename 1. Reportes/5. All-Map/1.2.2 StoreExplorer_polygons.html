@@ -257,18 +257,13 @@
     function getWarehouseInfoWindowContent(w, filterVerticalKey = null) {
       const countryFlag = getCountryFlagImg(w);
       const isStoreActive = isWarehouseActiveInMonth(w);
-      const monthSelect = document.getElementById('filter-month');
-      const monthLabel = (monthSelect && monthSelect.options && monthSelect.selectedIndex >= 0) 
-        ? monthSelect.options[monthSelect.selectedIndex].text 
-        : 'Mes seleccionado';
-
       const allPartners = parseWarehousePartners(w);
 
-      // Verticales que REALMENTE están presentes en este almacén (si no está, no se muestra)
+      // Verticales presentes en este almacén
       const existingVerticalKeys = new Set(allPartners.map(p => p.vertical.key));
       const existingVerticals = PARTNER_TYPE_DEFINITIONS.filter(def => existingVerticalKeys.has(def.key));
 
-      // Si el usuario tocó una vertical: ocultar inactivos y mostrar solo los activos de esa vertical
+      // Si el usuario tocó una vertical: filtrar partners
       let displayedPartners = [];
       if (filterVerticalKey) {
         displayedPartners = allPartners.filter(p => p.vertical.key === filterVerticalKey && p.isActive);
@@ -278,12 +273,15 @@
 
       const currentSelectedPartnerId = selectedPartnerByWarehouse.get(String(w.warehouse_id).trim());
       const selectedPartnerObj = currentSelectedPartnerId ? allPartners.find(p => String(p.id) === currentSelectedPartnerId) : null;
-      const activeDate = getCurrentActiveMonth();
-      const whRain = (WHS_WEATHER_BY_DATE[activeDate] && WHS_WEATHER_BY_DATE[activeDate][w.warehouse_id]);
+
+      const res = calculateWarehouseResidencyMetrics(w);
+      const seamlessVal = w.seamless_delivery_pct ? Number(w.seamless_delivery_pct).toFixed(1) + '%' : (w.seamless_pct ? w.seamless_pct + '%' : '—');
+      const avgDtVal = w.avg_delivery_time_min ? Number(w.avg_delivery_time_min).toFixed(1) + ' min' : (w.avg_dt ? w.avg_dt + ' min' : '—');
+      const freqVal = w.frequency ? Number(w.frequency).toFixed(2) : ((res.dmartTotal > 0 && res.totOrd > 0) ? (res.totOrd / res.dmartTotal).toFixed(2) : '—');
 
       return `
         <div style="font-family:'Outfit',system-ui,sans-serif; padding:7px 10px 10px 10px; width:295px; max-width:305px; box-sizing:border-box; overflow:hidden; background:var(--bg-sheet); color:var(--text-sheet-body);">
-          <!-- Fila Superior: Bandera, Nombre y Badge Estado (Sin hueco blanco arriba) -->
+          <!-- Fila Superior: Bandera, Nombre y Badge Estado -->
           <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:6px; margin-bottom:5px; padding-right:4px;">
             <div style="display:flex; align-items:center; gap:6px; min-width:0; flex:1;">
               ${countryFlag}
@@ -303,17 +301,6 @@
             </div>
           </div>
 
-          <!-- Fila de Clima y Lluvias en InfoWindow -->
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:5px; background:rgba(2,132,199,0.06); border:1px solid rgba(2,132,199,0.18); border-radius:5px; padding:3px 6px;">
-            <div style="font-size:9px; font-weight:700; color:var(--text-sheet-title); display:flex; align-items:center; gap:4px;">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2.2"><path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"></path><line x1="8" y1="19" x2="8" y2="21"></line><line x1="8" y1="13" x2="8" y2="15"></line><line x1="16" y1="19" x2="16" y2="21"></line><line x1="16" y1="13" x2="16" y2="15"></line></svg>
-              <span>Clima Local:</span>
-            </div>
-            <div class="whs-rain-slot" data-wh="${w.warehouse_id}">
-              ${buildRainBadgeHtml(whRain)}
-            </div>
-          </div>
-
           <!-- Banner Informativo si se seleccionó un partner secundario -->
           ${selectedPartnerObj ? `
             <div style="background:rgba(234,4,78,0.08); border:1px solid rgba(234,4,78,0.28); border-radius:5px; padding:3px 6px; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
@@ -328,7 +315,7 @@
             </div>
           ` : ''}
 
-          <!-- Micro Métricas -->
+          <!-- Micro Métricas Principales Unificadas: 1° Órdenes / Mes, 2° Cobertura -->
           <div style="background:var(--bg-sheet-bar); border:1px solid var(--border-sheet); border-radius:6px; padding:5px 8px; margin-bottom:6px; display:grid; grid-template-columns:1fr 1fr; gap:6px;">
             <div>
               <div style="font-size:8.5px; color:var(--text-sheet-muted); font-weight:700; text-transform:uppercase;">Órdenes / Mes</div>
@@ -344,90 +331,56 @@
             </div>
           </div>
 
-          <!-- Bloque de Audiencia y Usuarios: Residentes en Zona vs Compradores Dmart Totales -->
-          ${(() => {
-            const res = calculateWarehouseResidencyMetrics(w);
-            return `
-              <div style="background:var(--bg-sheet-bar); border:1px solid var(--border-sheet); border-radius:6px; padding:5px 8px; margin-bottom:6px;">
-                <div style="font-size:8px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase; letter-spacing:0.4px; margin-bottom:4px; display:flex; align-items:center; justify-content:space-between;">
-                  <span>Audiencia & Cobertura</span>
-                  <span style="color:#10b981; font-weight:800; font-size:8.5px; background:rgba(16,185,129,0.1); padding:1px 5px; border-radius:4px; border:1px solid rgba(16,185,129,0.25);" title="Penetración sobre usuarios que viven en cobertura: Dmart Zona (${res.inZoneBuyers.toLocaleString('es-AR')}) / Covered MAUs (${res.covResidents.toLocaleString('es-AR')})">${res.penVal}% Pen.</span>
-                </div>
-                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; text-align:center;">
-                  <div style="background:rgba(124,58,237,0.06); border:1px solid rgba(124,58,237,0.2); border-radius:5px; padding:4px 2px;">
-                    <div style="font-size:7.5px; font-weight:700; color:#7c3aed; text-transform:uppercase; margin-bottom:1px;" title="Usuarios de PedidosYa que viven dentro de la zona de cobertura">Covered MAUs</div>
-                    <div style="font-size:11px; font-weight:800; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">
-                      ${res.covResidents ? res.covResidents.toLocaleString('es-AR') : '—'}
-                    </div>
-                  </div>
-                  <div style="background:rgba(2,132,199,0.06); border:1px solid rgba(2,132,199,0.2); border-radius:5px; padding:4px 2px;">
-                    <div style="font-size:7.5px; font-weight:700; color:#0284c7; text-transform:uppercase; margin-bottom:1px;" title="Clientes compradores que viven dentro de la zona de cobertura">Dmart Zona</div>
-                    <div style="font-size:11px; font-weight:800; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">
-                      ${res.inZoneBuyers ? res.inZoneBuyers.toLocaleString('es-AR') : '—'}
-                    </div>
-                  </div>
-                  <div style="background:rgba(234,4,78,0.06); border:1px solid rgba(234,4,78,0.2); border-radius:5px; padding:4px 2px;">
-                    <div style="font-size:7.5px; font-weight:700; color:#ea044e; text-transform:uppercase; margin-bottom:1px;" title="Total de compradores de la tienda en el mes (incluye oficinas y conmuters)">Dmart Total</div>
-                    <div style="font-size:11px; font-weight:800; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">
-                      ${res.dmartTotal ? res.dmartTotal.toLocaleString('es-AR') : '—'}
-                    </div>
-                  </div>
+          <!-- Bloque de Audiencia & Cobertura: 3 Cajas Principales (Covered MAUs, Dmart MAUs Zona, Penetración %) -->
+          <div style="background:var(--bg-sheet-bar); border:1px solid var(--border-sheet); border-radius:6px; padding:5px 8px; margin-bottom:6px;">
+            <div style="font-size:8px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase; letter-spacing:0.4px; margin-bottom:4px;">
+              <span>Audiencia & Cobertura</span>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; text-align:center;">
+              <div style="background:rgba(124,58,237,0.06); border:1px solid rgba(124,58,237,0.2); border-radius:5px; padding:4px 2px;">
+                <div style="font-size:7.5px; font-weight:700; color:#7c3aed; text-transform:uppercase; margin-bottom:1px;" title="Usuarios que viven en zona de cobertura">Covered MAUs</div>
+                <div style="font-size:11px; font-weight:800; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">
+                  ${res.covResidents ? res.covResidents.toLocaleString('es-AR') : '—'}
                 </div>
               </div>
-
-              <!-- Tabla Vertical: Comportamiento por Residencia del Cliente (Viven en Cobertura vs Fuera de Zona) -->
-              <div style="background:var(--bg-sheet-bar); border:1px solid var(--border-sheet); border-radius:6px; padding:6px 8px; margin-bottom:6px;">
-                <div style="font-size:8px; font-weight:800; color:var(--text-sheet-muted); text-transform:uppercase; letter-spacing:0.4px; margin-bottom:4px; display:flex; align-items:center; justify-content:space-between;">
-                  <span>Comportamiento por Residencia</span>
-                  <span style="font-size:7.5px; color:var(--text-sheet-muted); font-weight:600;">Domicilio habitual</span>
+              <div style="background:rgba(2,132,199,0.06); border:1px solid rgba(2,132,199,0.2); border-radius:5px; padding:4px 2px;">
+                <div style="font-size:7.5px; font-weight:700; color:#0284c7; text-transform:uppercase; margin-bottom:1px;" title="Compradores que viven en zona de cobertura">Dmart MAUs Zona</div>
+                <div style="font-size:11px; font-weight:800; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">
+                  ${res.inZoneBuyers ? res.inZoneBuyers.toLocaleString('es-AR') : '—'}
                 </div>
-                <table style="width:100%; border-collapse:collapse; font-size:10px; font-family:'Outfit',sans-serif;">
-                  <thead>
-                    <tr style="border-bottom:1px solid var(--border-sheet); font-size:7.5px; text-transform:uppercase; color:var(--text-sheet-muted);">
-                      <th style="text-align:left; padding:2px 2px; font-weight:800;">Comportamiento</th>
-                      <th style="text-align:right; padding:2px 2px; font-weight:800;" title="Dmart MAUs según dónde vive el cliente">Usuarios</th>
-                      <th style="text-align:right; padding:2px 2px; font-weight:800;" title="Órdenes entregadas por el darkstore">Órdenes</th>
-                      <th style="text-align:right; padding:2px 2px; font-weight:800;" title="Mix de órdenes">% Mix</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr style="border-bottom:1px dashed rgba(255,255,255,0.06);">
-                      <td style="padding:4px 2px; font-weight:700; color:#10b981; white-space:nowrap;">
-                        <span style="display:inline-block; width:5px; height:5px; border-radius:50%; background:#10b981; margin-right:3px;"></span>
-                        Viven en Cobertura
-                      </td>
-                      <td style="text-align:right; padding:4px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:var(--text-sheet-title);">
-                        ${res.inZoneBuyers ? res.inZoneBuyers.toLocaleString('es-AR') : '—'}
-                      </td>
-                      <td style="text-align:right; padding:4px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:var(--text-sheet-title);">
-                        ${res.inOrders ? res.inOrders.toLocaleString('es-AR') : '—'}
-                      </td>
-                      <td style="text-align:right; padding:4px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:#10b981;">
-                        ${res.inOrdersPct}%
-                      </td>
-                    </tr>
-                    <tr>
-                      <td style="padding:4px 2px; font-weight:700; color:#f59e0b; white-space:nowrap;" title="Clientes que viven fuera de la cobertura pero pidieron a este local (oficinas, conmuters, de paso)">
-                        <span style="display:inline-block; width:5px; height:5px; border-radius:50%; background:#f59e0b; margin-right:3px;"></span>
-                        Viven Fuera de Zona
-                      </td>
-                      <td style="text-align:right; padding:4px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:var(--text-sheet-title);">
-                        ${res.outZoneBuyers ? res.outZoneBuyers.toLocaleString('es-AR') : '—'}
-                      </td>
-                      <td style="text-align:right; padding:4px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:var(--text-sheet-title);">
-                        ${res.outOrders ? res.outOrders.toLocaleString('es-AR') : '—'}
-                      </td>
-                      <td style="text-align:right; padding:4px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:#f59e0b;">
-                        ${res.outOrdersPct}%
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
               </div>
-            `;
-          })()}
+              <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.25); border-radius:5px; padding:4px 2px;">
+                <div style="font-size:7.5px; font-weight:700; color:#10b981; text-transform:uppercase; margin-bottom:1px;" title="Penetración sobre Covered MAUs">Penetración %</div>
+                <div style="font-size:11px; font-weight:800; color:#10b981; font-family:'JetBrains Mono',monospace;">
+                  ${res.penVal}%
+                </div>
+              </div>
+            </div>
+          </div>
 
-          <!-- Fila de Verticales -->
+          <!-- Métricas Operativas Clave: Seamless %, Avg Delivery Time y Frecuencia -->
+          <div style="background:var(--bg-sheet-bar); border:1px solid var(--border-sheet); border-radius:6px; padding:5px 8px; margin-bottom:6px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; text-align:center;">
+            <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.2); border-radius:5px; padding:4px 2px;">
+              <div style="font-size:7.5px; font-weight:700; color:#10b981; text-transform:uppercase;" title="Seamless Delivery %">Seamless %</div>
+              <div style="font-size:11px; font-weight:800; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">
+                ${seamlessVal}
+              </div>
+            </div>
+            <div style="background:rgba(2,132,199,0.06); border:1px solid rgba(2,132,199,0.2); border-radius:5px; padding:4px 2px;">
+              <div style="font-size:7.5px; font-weight:700; color:#0284c7; text-transform:uppercase;" title="Tiempo promedio de entrega">Avg Delivery</div>
+              <div style="font-size:11px; font-weight:800; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">
+                ${avgDtVal}
+              </div>
+            </div>
+            <div style="background:rgba(234,4,78,0.06); border:1px solid rgba(234,4,78,0.2); border-radius:5px; padding:4px 2px;">
+              <div style="font-size:7.5px; font-weight:700; color:#ea044e; text-transform:uppercase;" title="Frecuencia mensual de órdenes por comprador">Frecuencia</div>
+              <div style="font-size:11px; font-weight:800; color:var(--text-sheet-title); font-family:'JetBrains Mono',monospace;">
+                ${freqVal}
+              </div>
+            </div>
+          </div>
+
+          <!-- Fila de Verticales (Capitas de colores abajo) -->
           <div style="margin-bottom:6px;">
             <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
               <div style="font-size:9px; font-weight:700; color:var(--text-sheet-muted); text-transform:uppercase;">
@@ -466,26 +419,18 @@
             </div>
           </div>
 
-          <!-- Sección de Partners Activos Compacta con Órdenes -->
+          <!-- Sección de Partners Activos Desplegable ("Ver más") -->
           <div style="margin-top:4px; border-top:1px solid var(--border-sheet); padding-top:4px;">
-            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:3px;">
-              <span style="font-size:8.5px; font-weight:700; color:var(--text-sheet-muted); text-transform:uppercase;">
-                ${filterVerticalKey ? `Partner en ${filterVerticalKey.toUpperCase()}:` : `Partners Activos (${displayedPartners.length}):`}
+            <button type="button" onclick="togglePartnersDetailList('${w.warehouse_id}')"
+                    style="cursor:pointer; width:100%; display:flex; align-items:center; justify-content:space-between; background:var(--bg-sheet-bar); border:1px solid var(--border-sheet); border-radius:5px; padding:3px 6px; color:var(--text-sheet-title); font-size:8.5px; font-weight:700; font-family:'Outfit',sans-serif;">
+              <span style="display:inline-flex; align-items:center; gap:4px;">
+                <span style="display:inline-block; width:5px; height:5px; border-radius:50%; background:#10b981;"></span>
+                <span>${filterVerticalKey ? `Partner en ${filterVerticalKey.toUpperCase()}:` : `Partners Activos (${displayedPartners.length})`}</span>
               </span>
-              ${currentSelectedPartnerId ? `
-                <button type="button" onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', null, 'Todos los Market')"
-                        style="cursor:pointer; background:rgba(2,132,199,0.08); border:1px solid rgba(2,132,199,0.3); color:#0284c7; font-size:7.5px; font-weight:800; padding:1px 5px; border-radius:3px;">
-                  ↩ Ver Todos los Shapes
-                </button>
-              ` : `
-                <span style="font-size:8px; font-weight:800; color:#10b981; display:inline-flex; align-items:center; gap:3px;">
-                  <span style="display:inline-block; width:5px; height:5px; border-radius:50%; background:#10b981;"></span>
-                  ${displayedPartners.length}
-                </span>
-              `}
-            </div>
+              <span id="whs-partners-arrow-${w.warehouse_id}" style="font-size:8px; color:var(--text-sheet-muted); font-weight:600;">Ver más ▼</span>
+            </button>
 
-            <div style="display:flex; flex-direction:column; gap:3px; max-height:90px; overflow-y:auto; padding-right:2px;">
+            <div id="whs-partners-list-${w.warehouse_id}" style="display:none; flex-direction:column; gap:3px; max-height:100px; overflow-y:auto; margin-top:4px; padding-right:2px;">
               ${displayedPartners.length > 0 ? displayedPartners.map(p => {
                 const isSpecialSub = /\b(flash|turbo|express|night|noche|nocturno)\b/i.test(p.name || '');
                 const isMarket = ((p.vertical && p.vertical.key === 'market') || (p.name && p.name.toLowerCase().includes('market'))) && !isSpecialSub;
@@ -518,23 +463,20 @@
                         </button>
                       ` : `
                         <button type="button" 
-                                onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', '${p.id}', '${p.name.replace(/'/g, "\\'")}')" 
-                                onmousedown="event.stopPropagation(); previewSinglePartnerShape('${w.warehouse_id}', '${p.id}')"
-                                onmouseup="event.stopPropagation(); cancelPreviewPartnerShape('${w.warehouse_id}')"
-                                onmouseleave="event.stopPropagation(); cancelPreviewPartnerShape('${w.warehouse_id}')"
-                                title="Clic para aislar / Mantener apretado para previsualizar solo este shape"
-                                style="cursor:pointer; border:1px solid rgba(16,185,129,0.45); background:rgba(16,185,129,0.12); color:#10b981; font-size:7.5px; font-weight:800; padding:1px 5px; border-radius:3px; display:inline-flex; align-items:center; gap:2px; font-family:'Outfit',sans-serif;">
-                          <span>En Mapa • Solo este</span>
+                                onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', '${p.id}', '${p.name}')" 
+                                title="Aislar este shape exclusivamente en el mapa"
+                                style="cursor:pointer; border:1px solid var(--border-sheet); background:transparent; color:var(--text-sheet-title); font-size:7.5px; font-weight:700; padding:1px 5px; border-radius:3px; font-family:'Outfit',sans-serif;">
+                          <span>Aislar</span>
                         </button>
                       `
-                    ) : (p.id ? `
+                    ) : `
                       <button type="button" 
-                              onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', '${p.id}', '${p.name.replace(/'/g, "\\'")}')" 
-                              title="Ver el shape de este partner en el mapa" 
-                              style="cursor:pointer; border:1px solid rgba(234,4,78,0.35); background:rgba(234,4,78,0.08); color:var(--brand-red); font-size:7.5px; font-weight:800; padding:1px 4px; border-radius:3px; display:inline-flex; align-items:center; gap:2px; font-family:'Outfit',sans-serif;">
-                        Ver Shape
+                              onclick="event.stopPropagation(); selectPartnerForWarehouse('${w.warehouse_id}', '${p.id}', '${p.name}')" 
+                              title="Aislar este shape exclusivamente en el mapa"
+                              style="cursor:pointer; border:1px solid var(--border-sheet); background:transparent; color:var(--text-sheet-title); font-size:7.5px; font-weight:700; padding:1px 5px; border-radius:3px; font-family:'Outfit',sans-serif;">
+                        <span>Aislar</span>
                       </button>
-                    ` : '')}
+                    `}
                   </div>
                 </div>
               `;}).join('') : `
@@ -548,30 +490,44 @@
       `;
     }
 
-    currentDetailWarehouseId = currentDetailWarehouseId || null;
+    function togglePartnersDetailList(whId) {
+      const list = document.getElementById('whs-partners-list-' + whId);
+      const arrow = document.getElementById('whs-partners-arrow-' + whId);
+      if (!list) return;
+      const isOpen = list.style.display !== 'none';
+      list.style.display = isOpen ? 'none' : 'flex';
+      if (arrow) arrow.textContent = isOpen ? 'Ver más ▼' : 'Ocultar ▲';
+    }
+    window.togglePartnersDetailList = togglePartnersDetailList;
+
+    function closeDetailInfoWindow() {
+      currentDetailWarehouseId = null;
+      if (currentDetailInfoWindow) {
+        try {
+          currentDetailInfoWindow.close();
+          currentDetailInfoWindow.setMap(null);
+        } catch(e) {}
+      }
+      if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
+    }
+    window.closeDetailInfoWindow = closeDetailInfoWindow;
 
     function showWarehouseDetailInfoWindow(w, position) {
       if (!map || !w) return;
+      if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
       if (hoverInfoWindow) hoverInfoWindow.close();
       currentDetailWarehouseId = String(w.warehouse_id).trim();
       activeInfoWindowVerticalKey = null;
+
       if (!currentDetailInfoWindow) {
         currentDetailInfoWindow = new google.maps.InfoWindow();
         currentDetailInfoWindow.addListener('closeclick', () => {
-          currentDetailWarehouseId = null;
+          closeDetailInfoWindow();
         });
       }
       currentDetailInfoWindow.setContent(getWarehouseInfoWindowContent(w, null));
       currentDetailInfoWindow.setPosition(position || { lat: Number(w.lat), lng: Number(w.lng) });
       currentDetailInfoWindow.open(map);
-
-      // Disparar carga inmediata de clima para este almacén si no estaba cargado
-      const activeDate = getCurrentActiveMonth();
-      if (!WHS_WEATHER_BY_DATE[activeDate] || !WHS_WEATHER_BY_DATE[activeDate][w.warehouse_id]) {
-        fetchWeatherDirectFromClient([
-          { wh: w.warehouse_id, lat: Number(w.lat), lng: Number(w.lng) }
-        ], activeDate);
-      }
     }
 
     function getRingInfoAtPosition(w, latLng) {
@@ -630,6 +586,10 @@
       const types = getEnabledPartnerTypes(w);
       const isStoreActive = isWarehouseActiveInMonth(w);
       const ring = isInsideCoverage ? getRingInfoAtPosition(w, latLng) : null;
+      const res = calculateWarehouseResidencyMetrics(w);
+      const seamlessVal = w.seamless_delivery_pct ? Number(w.seamless_delivery_pct).toFixed(1) + '%' : (w.seamless_pct ? w.seamless_pct + '%' : '—');
+      const avgDtVal = w.avg_delivery_time_min ? Number(w.avg_delivery_time_min).toFixed(1) + ' min' : (w.avg_dt ? w.avg_dt + ' min' : '—');
+      const freqVal = w.frequency ? Number(w.frequency).toFixed(2) : ((res.dmartTotal > 0 && res.totOrd > 0) ? (res.totOrd / res.dmartTotal).toFixed(2) : '—');
 
       // Si se está dibujando un partner específico (no el principal por defecto)
       if (activePartnerObj) {
@@ -656,18 +616,18 @@
               </div>
             </div>
 
-            <!-- Métricas de este Partner -->
+            <!-- Métricas de este Partner: 1° Órdenes, 2° Cobertura -->
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-bottom:5px; background:${cardInnerBg}; padding:4px 8px; border-radius:6px; border:1px solid ${cardInnerBorder};">
-              <div>
-                <div style="font-size:8px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Área Partner</div>
-                <div style="font-size:12px; font-weight:800; color:${vDef.color}; font-family:'JetBrains Mono',monospace;">
-                  ${activePartnerObj.coverage_area_km2 ? activePartnerObj.coverage_area_km2 + ' km²' : '—'}
-                </div>
-              </div>
               <div>
                 <div style="font-size:8px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Órdenes / Mes</div>
                 <div style="font-size:12px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">
                   ${pOrders !== null ? pOrders.toLocaleString('es-AR') : '—'}
+                </div>
+              </div>
+              <div>
+                <div style="font-size:8px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Cobertura</div>
+                <div style="font-size:12px; font-weight:800; color:${vDef.color}; font-family:'JetBrains Mono',monospace;">
+                  ${activePartnerObj.coverage_area_km2 ? activePartnerObj.coverage_area_km2 + ' km²' : '—'}
                 </div>
               </div>
             </div>
@@ -685,7 +645,7 @@
         `;
       }
 
-      // Por defecto: Cobertura del Partner con más órdenes (Principal)
+      // Por defecto: Cobertura del Partner Principal
       return `
         <div class="dark-hover-card" style="font-family:'Outfit',system-ui,sans-serif; padding:8px 11px; min-width:220px; max-width:275px; background:${cardBg}; color:${cardText}; border-radius:10px; box-shadow:${cardShadow}; border:1px solid ${cardBorder}; pointer-events:none;">
           <!-- Cabecera: Bandera, Nombre y Badge Estado -->
@@ -704,106 +664,64 @@
             ${w.neighborhood || w.city} • ${w.country}
           </div>
 
-          <!-- Fila de Clima / Lluvias en Hover -->
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:5px; padding:2px 5px; background:${cardInnerBg}; border-radius:4px; border:1px solid ${cardInnerBorder}; font-size:9.5px;">
-            <span style="font-size:8.5px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Clima:</span>
-            <div class="whs-rain-slot" data-wh="${w.warehouse_id}">
-              ${buildRainBadgeHtml(WHS_WEATHER_BY_DATE[getCurrentActiveMonth()] && WHS_WEATHER_BY_DATE[getCurrentActiveMonth()][w.warehouse_id])}
-            </div>
-          </div>
-
-          <!-- Micro Métricas -->
+          <!-- Micro Métricas Principales Unificadas: 1° Órdenes / Mes, 2° Cobertura -->
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-bottom:5px; background:${cardInnerBg}; padding:4px 8px; border-radius:6px; border:1px solid ${cardInnerBorder};">
-            <div>
-              <div style="font-size:8px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Cobertura Principal</div>
-              <div style="font-size:12px; font-weight:800; color:#ea044e; font-family:'JetBrains Mono',monospace;">
-                ${w.coverage_area_km2 ? w.coverage_area_km2 + ' km²' : '—'}
-              </div>
-            </div>
             <div>
               <div style="font-size:8px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Órdenes / Mes</div>
               <div style="font-size:12px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">
                 ${w.orders ? w.orders.toLocaleString('es-AR') : '—'}
               </div>
             </div>
+            <div>
+              <div style="font-size:8px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Cobertura Principal</div>
+              <div style="font-size:12px; font-weight:800; color:#ea044e; font-family:'JetBrains Mono',monospace;">
+                ${w.coverage_area_km2 ? w.coverage_area_km2 + ' km²' : '—'}
+              </div>
+            </div>
           </div>
 
-          <!-- Bloque de Audiencia y Usuarios: Residentes en Zona vs Compradores Dmart Totales (Idéntico a Click InfoWindow) -->
-          ${(() => {
-            const res = calculateWarehouseResidencyMetrics(w);
-            return `
-              <div style="background:${cardInnerBg}; border:1px solid ${cardInnerBorder}; border-radius:6px; padding:5px 7px; margin-bottom:5px;">
-                <div style="font-size:7.5px; font-weight:800; color:${cardMuted}; text-transform:uppercase; letter-spacing:0.4px; margin-bottom:3px; display:flex; align-items:center; justify-content:space-between;">
-                  <span>Audiencia & Cobertura</span>
-                  <span style="color:#10b981; font-weight:800; font-size:8px; background:rgba(16,185,129,0.1); padding:1px 5px; border-radius:4px; border:1px solid rgba(16,185,129,0.25);">${res.penVal}% Pen.</span>
+          <!-- Bloque de Audiencia & Cobertura: 3 Cajas Principales (Covered MAUs, Dmart MAUs Zona, Penetración %) -->
+          <div style="background:${cardInnerBg}; border:1px solid ${cardInnerBorder}; border-radius:6px; padding:5px 7px; margin-bottom:5px;">
+            <div style="font-size:7.5px; font-weight:800; color:${cardMuted}; text-transform:uppercase; letter-spacing:0.4px; margin-bottom:3px;">
+              <span>Audiencia & Cobertura</span>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:3px; text-align:center;">
+              <div style="background:rgba(124,58,237,0.06); border:1px solid rgba(124,58,237,0.2); border-radius:4px; padding:2px;">
+                <div style="font-size:7px; font-weight:700; color:#7c3aed; text-transform:uppercase;">Covered</div>
+                <div style="font-size:10px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">
+                  ${res.covResidents ? res.covResidents.toLocaleString('es-AR') : '—'}
                 </div>
-                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:3px; text-align:center; margin-bottom:4px;">
-                  <div style="background:rgba(124,58,237,0.06); border:1px solid rgba(124,58,237,0.2); border-radius:4px; padding:2px;">
-                    <div style="font-size:7px; font-weight:700; color:#7c3aed; text-transform:uppercase;">Covered</div>
-                    <div style="font-size:10px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">
-                      ${res.covResidents ? res.covResidents.toLocaleString('es-AR') : '—'}
-                    </div>
-                  </div>
-                  <div style="background:rgba(2,132,199,0.06); border:1px solid rgba(2,132,199,0.2); border-radius:4px; padding:2px;">
-                    <div style="font-size:7px; font-weight:700; color:#0284c7; text-transform:uppercase;">Dmart Zona</div>
-                    <div style="font-size:10px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">
-                      ${res.inZoneBuyers ? res.inZoneBuyers.toLocaleString('es-AR') : '—'}
-                    </div>
-                  </div>
-                  <div style="background:rgba(234,4,78,0.06); border:1px solid rgba(234,4,78,0.2); border-radius:4px; padding:2px;">
-                    <div style="font-size:7px; font-weight:700; color:#ea044e; text-transform:uppercase;">Dmart Total</div>
-                    <div style="font-size:10px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">
-                      ${res.dmartTotal ? res.dmartTotal.toLocaleString('es-AR') : '—'}
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Tabla de Residencia idéntica a InfoWindow -->
-                <table style="width:100%; border-collapse:collapse; font-size:9.5px; font-family:'Outfit',sans-serif;">
-                  <thead>
-                    <tr style="border-bottom:1px solid ${cardInnerBorder}; font-size:7px; text-transform:uppercase; color:${cardMuted};">
-                      <th style="text-align:left; padding:1px 2px; font-weight:800;">Comportamiento</th>
-                      <th style="text-align:right; padding:1px 2px; font-weight:800;">Users</th>
-                      <th style="text-align:right; padding:1px 2px; font-weight:800;">Órdenes</th>
-                      <th style="text-align:right; padding:1px 2px; font-weight:800;">% Mix</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr style="border-bottom:1px dashed rgba(255,255,255,0.06);">
-                      <td style="padding:2px 2px; font-weight:700; color:#10b981; white-space:nowrap;">
-                        <span style="display:inline-block; width:4px; height:4px; border-radius:50%; background:#10b981; margin-right:2px;"></span>
-                        En Cobertura
-                      </td>
-                      <td style="text-align:right; padding:2px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:${cardText};">
-                        ${res.inZoneBuyers ? res.inZoneBuyers.toLocaleString('es-AR') : '—'}
-                      </td>
-                      <td style="text-align:right; padding:2px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:${cardText};">
-                        ${res.inOrders ? res.inOrders.toLocaleString('es-AR') : '—'}
-                      </td>
-                      <td style="text-align:right; padding:2px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:#10b981;">
-                        ${res.inOrdersPct}%
-                      </td>
-                    </tr>
-                    <tr>
-                      <td style="padding:2px 2px; font-weight:700; color:#f59e0b; white-space:nowrap;">
-                        <span style="display:inline-block; width:4px; height:4px; border-radius:50%; background:#f59e0b; margin-right:2px;"></span>
-                        Fuera de Zona
-                      </td>
-                      <td style="text-align:right; padding:2px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:${cardText};">
-                        ${res.outZoneBuyers ? res.outZoneBuyers.toLocaleString('es-AR') : '—'}
-                      </td>
-                      <td style="text-align:right; padding:2px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:${cardText};">
-                        ${res.outOrders ? res.outOrders.toLocaleString('es-AR') : '—'}
-                      </td>
-                      <td style="text-align:right; padding:2px 2px; font-family:'JetBrains Mono',monospace; font-weight:800; color:#f59e0b;">
-                        ${res.outOrdersPct}%
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
               </div>
-            `;
-          })()}
+              <div style="background:rgba(2,132,199,0.06); border:1px solid rgba(2,132,199,0.2); border-radius:4px; padding:2px;">
+                <div style="font-size:7px; font-weight:700; color:#0284c7; text-transform:uppercase;">Dmart Zona</div>
+                <div style="font-size:10px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">
+                  ${res.inZoneBuyers ? res.inZoneBuyers.toLocaleString('es-AR') : '—'}
+                </div>
+              </div>
+              <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.25); border-radius:4px; padding:2px;">
+                <div style="font-size:7px; font-weight:700; color:#10b981; text-transform:uppercase;">Penetración %</div>
+                <div style="font-size:10px; font-weight:800; color:#10b981; font-family:'JetBrains Mono',monospace;">
+                  ${res.penVal}%
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Métricas Operativas Clave: Seamless %, Avg Delivery Time y Frecuencia -->
+          <div style="background:${cardInnerBg}; border:1px solid ${cardInnerBorder}; border-radius:6px; padding:4px 6px; margin-bottom:5px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:3px; text-align:center;">
+            <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.2); border-radius:4px; padding:2px;">
+              <div style="font-size:6.5px; font-weight:700; color:#10b981; text-transform:uppercase;">Seamless %</div>
+              <div style="font-size:9.5px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">${seamlessVal}</div>
+            </div>
+            <div style="background:rgba(2,132,199,0.06); border:1px solid rgba(2,132,199,0.2); border-radius:4px; padding:2px;">
+              <div style="font-size:6.5px; font-weight:700; color:#0284c7; text-transform:uppercase;">Avg Delivery</div>
+              <div style="font-size:9.5px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">${avgDtVal}</div>
+            </div>
+            <div style="background:rgba(234,4,78,0.06); border:1px solid rgba(234,4,78,0.2); border-radius:4px; padding:2px;">
+              <div style="font-size:6.5px; font-weight:700; color:#ea044e; text-transform:uppercase;">Frecuencia</div>
+              <div style="font-size:9.5px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">${freqVal}</div>
+            </div>
+          </div>
 
           <!-- Fila de Verticales -->
           <div style="display:flex; align-items:center; gap:3px; flex-wrap:wrap; padding-top:3px; border-top:1px solid ${cardInnerBorder};">
@@ -1363,12 +1281,8 @@
         return;
       }
 
-      // Si la ventana permanente de detalle está abierta para este WHS, no pisarla
+      // Si la ventana permanente de detalle está abierta para este WHS, no pisarla con hover
       if (currentDetailWarehouseId && String(w.warehouse_id).trim() === currentDetailWarehouseId) {
-        if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
-        return;
-      }
-      if (currentDetailInfoWindow && currentDetailInfoWindow.getMap()) {
         if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         return;
       }
@@ -4180,7 +4094,7 @@
             {
               icon: arrowSymbol,
               offset: '0%',
-              repeat: '24px'
+              repeat: '14px'
             }
           ]
         });
@@ -4227,8 +4141,17 @@
 
       boundaryAnimationTimer = setInterval(() => {
         if (boundaryCablePolylines.size === 0) return;
-        // Velocidad suave y continua a la mitad (0.12% por tick)
-        boundaryAnimOffset = (boundaryAnimOffset + 0.12) % 100;
+        // Velocidad adaptativa al zoom: mucho más lenta al acercarse para que no acelere
+        const currentZoom = (typeof map !== 'undefined' && map && map.getZoom) ? map.getZoom() : 14;
+        let step = 0.040;
+        if (currentZoom >= 16) step = 0.010;
+        else if (currentZoom === 15) step = 0.016;
+        else if (currentZoom === 14) step = 0.024;
+        else if (currentZoom === 13) step = 0.038;
+        else if (currentZoom === 12) step = 0.050;
+        else step = 0.065;
+
+        boundaryAnimOffset = (boundaryAnimOffset + step) % 100;
         const offsetStr = boundaryAnimOffset.toFixed(2) + '%';
 
         boundaryCablePolylines.forEach(list => {
@@ -4240,7 +4163,7 @@
                 {
                   icon: getBoundaryCableArrowSymbol(arrowCol),
                   offset: offsetStr,
-                  repeat: '24px'
+                  repeat: '14px'
                 }
               ]);
             }
