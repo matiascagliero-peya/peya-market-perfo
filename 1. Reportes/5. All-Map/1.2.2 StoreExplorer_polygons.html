@@ -502,6 +502,8 @@
 
     function closeDetailInfoWindow() {
       currentDetailWarehouseId = null;
+      lastHoveredWarehouseId = null;
+      lastHoveredSectorKey = null;
       if (currentDetailInfoWindow) {
         try {
           currentDetailInfoWindow.close();
@@ -517,14 +519,22 @@
       if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
       if (hoverInfoWindow) hoverInfoWindow.close();
       currentDetailWarehouseId = String(w.warehouse_id).trim();
+      lastHoveredWarehouseId = null;
       activeInfoWindowVerticalKey = null;
 
       if (!currentDetailInfoWindow) {
         currentDetailInfoWindow = new google.maps.InfoWindow();
-        currentDetailInfoWindow.addListener('closeclick', () => {
-          closeDetailInfoWindow();
-        });
       }
+      google.maps.event.clearListeners(currentDetailInfoWindow, 'closeclick');
+      google.maps.event.clearListeners(currentDetailInfoWindow, 'close');
+
+      currentDetailInfoWindow.addListener('closeclick', () => {
+        closeDetailInfoWindow();
+      });
+      currentDetailInfoWindow.addListener('close', () => {
+        closeDetailInfoWindow();
+      });
+
       currentDetailInfoWindow.setContent(getWarehouseInfoWindowContent(w, null));
       currentDetailInfoWindow.setPosition(position || { lat: Number(w.lat), lng: Number(w.lng) });
       currentDetailInfoWindow.open(map);
@@ -1281,8 +1291,11 @@
         return;
       }
 
-      // Si la ventana permanente de detalle está abierta para este WHS, no pisarla con hover
-      if (currentDetailWarehouseId && String(w.warehouse_id).trim() === currentDetailWarehouseId) {
+      // Comprobar si la ventana permanente de click está REALMENTE abierta y visible en el mapa
+      const isDetailActuallyOpen = Boolean(currentDetailInfoWindow && currentDetailInfoWindow.getMap());
+      if (!isDetailActuallyOpen) {
+        currentDetailWarehouseId = null;
+      } else if (currentDetailWarehouseId && String(w.warehouse_id).trim() === currentDetailWarehouseId) {
         if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         return;
       }
@@ -1291,7 +1304,10 @@
       const clientX = (domEvent && domEvent.clientX) ? domEvent.clientX : lastMouseClientX;
       const clientY = (domEvent && domEvent.clientY) ? domEvent.clientY : lastMouseClientY;
 
-      if (whId === lastHoveredWarehouseId) {
+      const hoverCardEl = document.getElementById('map-floating-hover-card');
+      const isCardHidden = !hoverCardEl || hoverCardEl.style.display === 'none';
+
+      if (whId === lastHoveredWarehouseId && !isCardHidden) {
         if (typeof requestPositionHoverCard === 'function') {
           requestPositionHoverCard(clientX, clientY);
         }
@@ -1324,6 +1340,7 @@
       });
 
       polygon.addListener('click', (e) => {
+        lastHoveredWarehouseId = null;
         if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
 
         // 1. Mostrar la ventana de información en el mapa
@@ -1384,18 +1401,18 @@
             </div>
           </div>
 
-          <!-- Grid de Métricas del Partner -->
+          <!-- Grid de Métricas del Partner: 1° Órdenes / Mes, 2° Cobertura -->
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-bottom:4px; background:${cardInnerBg}; padding:4px 8px; border-radius:6px; border:1px solid ${cardInnerBorder};">
-            <div>
-              <div style="font-size:8px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Área Partner</div>
-              <div style="font-size:12px; font-weight:800; color:${vDef.color}; font-family:'JetBrains Mono',monospace;">
-                ${p.coverage_area_km2 ? p.coverage_area_km2 + ' km²' : '—'}
-              </div>
-            </div>
             <div>
               <div style="font-size:8px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Órdenes / Mes</div>
               <div style="font-size:12px; font-weight:800; color:${cardText}; font-family:'JetBrains Mono',monospace;">
                 ${(p.orders !== null && p.orders !== undefined) ? Number(p.orders).toLocaleString('es-AR') : '—'}
+              </div>
+            </div>
+            <div>
+              <div style="font-size:8px; color:${cardMuted}; text-transform:uppercase; font-weight:700;">Cobertura</div>
+              <div style="font-size:12px; font-weight:800; color:${vDef.color}; font-family:'JetBrains Mono',monospace;">
+                ${p.coverage_area_km2 ? p.coverage_area_km2 + ' km²' : '—'}
               </div>
             </div>
           </div>

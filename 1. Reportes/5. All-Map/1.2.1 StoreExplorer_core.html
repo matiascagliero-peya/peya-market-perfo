@@ -1443,7 +1443,11 @@
         toggleBottomSheet(false);
         if (typeof hideFloatingHoverCard === 'function') hideFloatingHoverCard();
         if (hoverInfoWindow) hoverInfoWindow.close();
-        if (currentDetailInfoWindow) currentDetailInfoWindow.close();
+        if (typeof closeDetailInfoWindow === 'function') {
+          closeDetailInfoWindow();
+        } else if (currentDetailInfoWindow) {
+          currentDetailInfoWindow.close();
+        }
         if (window.disputeInfoWindow) window.disputeInfoWindow.close();
       });
 
