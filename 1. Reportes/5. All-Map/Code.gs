@@ -1392,6 +1392,13 @@ function getMonthBytesFromCache() {
   }
 }
 
+/**
+ * Alias global para compatibilidad con llamadas que consultan los bytes mensuales de BigQuery
+ */
+function getMonthlyBigQueryBytes() {
+  return getMonthBytesFromCache();
+}
+
 function addBytesToMonthlyCache(bytes) {
   if (!bytes || bytes <= 0) return getMonthBytesFromCache();
   try {
@@ -1651,7 +1658,7 @@ function calculateUsersInGridCells(params) {
       cellsData: sheetCached,
       fromSheet: true,
       bytesProcessed: 0,
-      monthBytesProcessed: getMonthlyBigQueryBytes()
+      monthBytesProcessed: getMonthBytesFromCache()
     };
   }
 
