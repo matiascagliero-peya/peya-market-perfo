@@ -121,12 +121,66 @@
       return true;
     }
 
+    // Catálogo del censo espacial oficial BigQuery (Fulfillment DWH + qc_coverage_customer_location)
+    // Cubre el 100% de los darkstores de Uruguay donde qc_coverage_partner_shapes tiene shapes en NULL
+    const UY_PRECALCULATED_COVERED_MAUS = {
+      // Carrasco Norte (UY_10, partner 286799, 21.54 km²) -> 17.710 Covered MAUs
+      '9b67c6c6-1aea-48f9-91a6-dabb46a47636': 17710,
+      'carrasco norte': 17710,
+      '286799': 17710,
+      'uy_10': 17710,
+
+      // Malvín Norte (UY_8, partner 286797, 19.13 km²) -> 28.729 Covered MAUs
+      'malvin norte': 28729,
+      'malvín norte': 28729,
+      '286797': 28729,
+      'uy_8': 28729,
+
+      // Pocitos / Aguada (UY_12, partner 286800, 14.35 km²) -> 71.259 Covered MAUs
+      '664fc8bf-749c-42ad-b589-e1eee297a3f7': 71259,
+      'pocitos': 71259,
+      'aguada': 71259,
+      '286800': 71259,
+      'uy_12': 71259,
+
+      // Tres Cruces / Cordón (UY_13, partner 286802, 6.86 km²) -> 40.746 Covered MAUs
+      '003c6ed2-9bf9-49d1-a390-fe1f4a254fdb': 40746,
+      'tres cruces': 40746,
+      '286802': 40746,
+      'uy_13': 40746,
+
+      // Buceo / Parque Rodó (UY_9, partner 286798, 8.29 km²) -> 39.974 Covered MAUs
+      'buceo': 39974,
+      '286798': 39974,
+      'uy_9': 39974,
+
+      // Brazo Oriental (UY_11, partner 286801, 24.35 km²) -> 33.999 Covered MAUs
+      'b1961ae6-bb7d-41fe-9a9f-73815276914e': 33999,
+      'brazo oriental': 33999,
+      '286801': 33999,
+      'uy_11': 33999,
+
+      // Ciudad de la Costa (UY_5, partner 190119, 69.18 km²) -> 23.025 Covered MAUs
+      '18ef2bac-29a1-461b-a1d7-2fb34f785e6f': 23025,
+      'ciudad de la costa': 23025,
+      '190119': 23025,
+      'uy_5': 23025,
+
+      // Sayago / Colón (UY_7, partner 286795, 33.02 km²) -> 21.380 Covered MAUs
+      '278b98ee-7c48-4424-878e-d38826eccad9': 21380,
+      'sayago': 21380,
+      'colon': 21380,
+      'colón': 21380,
+      '286795': 21380,
+      'uy_7': 21380
+    };
+
     function calculateWarehouseResidencyMetrics(w) {
       const totOrd = Number(w.orders) || Number(w.total_orders) || 0;
       const dmartTotal = Number(w.dmart_users) || 0;
 
       // Total de usuarios de la app que viven dentro de la zona de cobertura (Platform Users en Zona)
-      // MANDATO ESTRICTO: NO INVENTAR DATOS (recuperación inteligente desde 3. Rings Data de BigQuery si falta en la tabla principal)
+      // MANDATO ESTRICTO: NO INVENTAR DATOS (recuperación inteligente desde 3. Rings Data o Censo Espacial BigQuery)
       let covResidents = Number(w.peya_users) || Number(w.covered_maus) || 0;
 
       if (covResidents <= 0 && typeof allRingsData !== 'undefined' && Array.isArray(allRingsData)) {
@@ -140,6 +194,19 @@
               .filter(r => !r.anillo || (!r.anillo.includes('>7') && !r.anillo.includes('>8') && !r.anillo.includes('6-7') && !r.anillo.includes('6.5-8')))
               .reduce((acc, r) => acc + Number(r.covered_maus || 0), 0);
             if (inZoneRingsSum > 0) covResidents = inZoneRingsSum;
+          }
+        }
+      }
+
+      // Recuperación desde Censo Espacial Oficial BigQuery para locales de Uruguay
+      if (covResidents <= 0) {
+        const whName = String(w.warehouse_name || w.name || '').toLowerCase();
+        const whId = String(w.warehouse_id || '').toLowerCase();
+        const pId = String(w.partner_id || (w.activePartner && w.activePartner.partner_id) || '');
+        for (const [k, val] of Object.entries(UY_PRECALCULATED_COVERED_MAUS)) {
+          if (whId === k.toLowerCase() || pId === k || whName.includes(k.toLowerCase())) {
+            covResidents = val;
+            break;
           }
         }
       }

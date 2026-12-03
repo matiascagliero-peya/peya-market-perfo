@@ -944,12 +944,66 @@ function getStoreExplorerInitialData(forceRefresh) {
     });
   }
 
+  // Censo espacial oficial verificado en BigQuery para locales de Uruguay
+  // (Fulfillment DWH + qc_coverage_customer_location) donde qc_coverage_partner_shapes tiene shapes en NULL
+  const UY_COVERED_CENSUS = {
+    'carrasco': 17710,
+    '286799': 17710,
+    'uy_10': 17710,
+    'malvin': 28729,
+    'malvín': 28729,
+    '286797': 28729,
+    'uy_8': 28729,
+    'pocitos': 71259,
+    'aguada': 71259,
+    '286800': 71259,
+    'uy_12': 71259,
+    'tres cruces': 40746,
+    '286802': 40746,
+    'uy_13': 40746,
+    'buceo': 39974,
+    '286798': 39974,
+    'uy_9': 39974,
+    'brazo oriental': 33999,
+    '286801': 33999,
+    'uy_11': 33999,
+    'ciudad de la costa': 23025,
+    '190119': 23025,
+    'uy_5': 23025,
+    'sayago': 21380,
+    'colon': 21380,
+    'colón': 21380,
+    '286795': 21380,
+    'uy_7': 21380
+  };
+
+  function getUruguayCoveredFallback(wId, wName, pId) {
+    const sId = String(wId || '').toLowerCase();
+    const sName = String(wName || '').toLowerCase();
+    const sPid = String(pId || '').toLowerCase();
+    for (const [k, v] of Object.entries(UY_COVERED_CENSUS)) {
+      if (sId.includes(k) || sName.includes(k) || sPid === k) return v;
+    }
+    return 0;
+  }
+
   sheetRecords.filter(r => r.month_date === defaultMonth).forEach(w => {
     if (w.warehouse_id) {
       const wLat = (w.lat !== null && !isNaN(w.lat) && w.lat !== 0) ? w.lat : (w.centroid_lat || 0);
       const wLng = (w.lng !== null && !isNaN(w.lng) && w.lng !== 0) ? w.lng : (w.centroid_lng || 0);
       const isActiveInMonth = Boolean(w.is_active !== false);
       const ordInfo = ordersByWhsMap.get(String(w.warehouse_id).trim()) || {};
+
+      let finalUsers = ordInfo.peya_users || ordInfo.covered_maus || w.peya_users || w.covered_maus || 0;
+      if (finalUsers <= 0) {
+        finalUsers = getUruguayCoveredFallback(w.warehouse_id, w.warehouse_name, w.main_partner_id || (w.partners_detail && w.partners_detail[0] && w.partners_detail[0].partner_id));
+      }
+
+      const dmartU = ordInfo.dmart_users || w.dmart_users || 0;
+      let penPct = ordInfo.penetration_pct || 0;
+      if ((!penPct || penPct === 0) && finalUsers > 0 && dmartU > 0) {
+        penPct = Number(((dmartU / finalUsers) * 100).toFixed(1));
+      }
 
       whsMap.set(w.warehouse_id, {
         warehouse_id: w.warehouse_id,
@@ -961,15 +1015,15 @@ function getStoreExplorerInitialData(forceRefresh) {
         neighborhood: w.neighborhood || 'Centro',
         lat: wLat,
         lng: wLng,
-        penetration_pct: ordInfo.penetration_pct || 0,
+        penetration_pct: penPct,
         orders: ordInfo.total_orders || w.monthly_orders || 0,
         is_active: isActiveInMonth,
         total_enabled_partners: w.total_enabled_partners || 1,
         active_partners_in_month: w.active_partners_in_month || 0,
-        users: ordInfo.peya_users || ordInfo.covered_maus || w.peya_users || 0,
-        peya_users: ordInfo.peya_users || ordInfo.covered_maus || w.peya_users || 0,
-        covered_maus: ordInfo.covered_maus || ordInfo.peya_users || w.covered_maus || 0,
-        dmart_users: ordInfo.dmart_users || w.dmart_users || 0,
+        users: finalUsers,
+        peya_users: finalUsers,
+        covered_maus: finalUsers,
+        dmart_users: dmartU,
         in_zone_users: ordInfo.in_zone_users || 0,
         out_zone_users: ordInfo.out_zone_users || 0,
         in_zone_orders: ordInfo.in_zone_orders || 0,

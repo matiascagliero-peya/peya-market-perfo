@@ -141,21 +141,53 @@ timings_agg AS (
   GROUP BY 1, 2
 ),
 
--- 7. Cobertura Espacial y Usuarios Cubiertos (Shapes & Covered MAUs)
+-- 7.A. Shapes operacionales de máxima precisión desde Fulfillment DWH
+fulfillment_shapes AS (
+  SELECT
+    vda.vendor_code AS partner_id,
+    s.shape AS partner_shape
+  FROM `fulfillment-dwh-production.curated_data_shared.vendors_delivery_areas` vda
+  LEFT JOIN UNNEST(vda.delivery_areas) da
+  LEFT JOIN UNNEST(da.history) h
+  INNER JOIN `fulfillment-dwh-production.curated_data_shared.vendor_delivery_area_shapes` s
+    ON  da.id = s.id
+    AND da.shape_hash = s.shape_hash
+    AND s.created_date >= '2026-06-01'
+    AND s.country_code IN ('ar','bo','cl','do','ec','sv','gt','hn','ni','pa','py','pe','uy')
+  WHERE vda.is_active = true
+    AND h.active_to IS NULL
+    AND da.is_deleted = false
+    AND da.country_code IN ('ar','bo','cl','do','ec','sv','gt','hn','ni','pa','py','pe','uy')
+    AND vda.entity_id IN ('PY_AR','PY_BO','PY_CL','PY_DO','PY_EC','PY_SV','PY_GT','PY_HN','PY_NI','AP_PA','PY_PA','PY_PY','PY_PE','PY_UY')
+    AND vda.vendor_code IN (SELECT DISTINCT partner_id FROM dmart_partners)
+  QUALIFY ROW_NUMBER() OVER (
+    PARTITION BY vda.vendor_code
+    ORDER BY h.active_from DESC, s.created_date DESC
+  ) = 1
+),
+
+-- 7.B. Cobertura Espacial Consolidada y Usuarios Cubiertos (Shapes & Covered MAUs)
+months_range AS (
+  SELECT month_date
+  FROM UNNEST(GENERATE_DATE_ARRAY(start_month, end_month, INTERVAL 1 MONTH)) AS month_date
+),
+
 warehouse_shapes AS (
   SELECT
     dp.warehouse_id,
-    ps.month_date,
-    ps.partner_shape
+    mr.month_date,
+    COALESCE(fs.partner_shape, ps.partner_shape) AS partner_shape
   FROM dmart_partners dp
-  INNER JOIN `peya-food-and-groceries.automated_tables_reports.qc_coverage_partner_shapes` ps
+  CROSS JOIN months_range mr
+  LEFT JOIN fulfillment_shapes fs
+    ON dp.partner_id = fs.partner_id
+  LEFT JOIN `peya-food-and-groceries.automated_tables_reports.qc_coverage_partner_shapes` ps
     ON CAST(dp.partner_id AS INT64) = ps.partner_id
-  WHERE ps.month_date >= start_month
-    AND ps.month_date <= end_month
-    AND ps.partner_shape IS NOT NULL
+    AND mr.month_date = ps.month_date
+  WHERE COALESCE(fs.partner_shape, ps.partner_shape) IS NOT NULL
   QUALIFY ROW_NUMBER() OVER (
-    PARTITION BY dp.warehouse_id, ps.month_date
-    ORDER BY ST_AREA(ps.partner_shape) DESC
+    PARTITION BY dp.warehouse_id, mr.month_date
+    ORDER BY ST_AREA(COALESCE(fs.partner_shape, ps.partner_shape)) DESC
   ) = 1
 ),
 
