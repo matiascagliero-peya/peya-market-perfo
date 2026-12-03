@@ -1460,13 +1460,119 @@
       card.style.display = 'block';
     }
 
+    let REAL_HEATMAP_CHUNK_TIMER = null;
+
+    function renderRealPointsProgressively(allPoints, metricLabel, layerType) {
+      if (REAL_HEATMAP_CHUNK_TIMER) {
+        clearTimeout(REAL_HEATMAP_CHUNK_TIMER);
+        REAL_HEATMAP_CHUNK_TIMER = null;
+      }
+
+      const total = allPoints.length;
+      if (total === 0) {
+        updateHeatmapProgress(100);
+        return;
+      }
+
+      // 1. Iniciar con capa completamente limpia
+      const OverlayClass = getCanvasHeatmapOverlayClass();
+      if (!OverlayClass) return;
+
+      if (!gHeatmapLayer || !(gHeatmapLayer instanceof OverlayClass)) {
+        if (gHeatmapLayer) { try { gHeatmapLayer.setMap(null); } catch(e) {} }
+        gHeatmapLayer = new OverlayClass([], { opacity: currentHeatmapOpacity || 0.70, map: map });
+        gHeatmapLayer.setMap(map);
+      } else {
+        if (typeof gHeatmapLayer.clear === 'function') gHeatmapLayer.clear();
+      }
+
+      // Ordenar puntos geográficamente por longitud (Oeste -> Este) para que el usuario
+      // vea visualmente cómo se cargan las zonas de izquierda a derecha de la ciudad de a poco
+      const sortedPoints = allPoints.slice().sort((a, b) => (Number(a.lng) || 0) - (Number(b.lng) || 0));
+
+      // Dividir en 5 zonas progresivas
+      const totalChunks = 5;
+      const chunkSize = Math.ceil(total / totalChunks);
+      let chunkIdx = 0;
+
+      updateHeatmapProgress(10, `Cargando mapa de calor (${metricLabel})... 10%`);
+
+      function processNextZone() {
+        if (currentHeatmapLayer !== layerType) {
+          return;
+        }
+
+        chunkIdx++;
+        const end = Math.min(total, chunkIdx * chunkSize);
+        const currentSlice = sortedPoints.slice(0, end);
+
+        if (gHeatmapLayer) {
+          gHeatmapLayer.setPoints(currentSlice, true);
+        }
+
+        const pct = Math.min(95, Math.round((end / total) * 88) + 10);
+        updateHeatmapProgress(pct, `Cargando mapa de calor (${metricLabel}): zona ${chunkIdx}/${totalChunks} (${pct}%)...`);
+
+        if (end < total) {
+          REAL_HEATMAP_CHUNK_TIMER = setTimeout(processNextZone, 45);
+        } else {
+          REAL_HEATMAP_CHUNK_TIMER = null;
+          updateHeatmapProgress(100, `Mapa de calor cargado (${total.toLocaleString('es-AR')} domicilios)`);
+
+          // Una vez cargado el 100%, actualizar las etiquetas definitivas
+          const srcBadge = document.getElementById('heatmap-data-source-badge');
+          if (srcBadge) {
+            srcBadge.textContent = 'Datos Reales (BigQuery GPS)';
+            srcBadge.style.color = '#10b981';
+            srcBadge.style.background = 'rgba(16,185,129,0.12)';
+            srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
+          }
+
+          const countEl = document.getElementById('heatmap-points-count');
+          if (countEl) countEl.textContent = `${total.toLocaleString('es-AR')} domicilios (${metricLabel})`;
+
+          const realPillText = document.getElementById('map-heatmap-bq-pill-text');
+          if (realPillText) realPillText.textContent = `Puntos Reales BQ (${total.toLocaleString('es-AR')} domicilios)`;
+          const realPill = document.getElementById('map-heatmap-bq-pill');
+          if (realPill) { realPill.style.borderColor = '#10b981'; realPill.style.color = '#10b981'; }
+
+          const banner = document.getElementById('map-heatmap-mode-banner');
+          const bannerText = document.getElementById('map-heatmap-mode-text');
+          const bannerDot = document.getElementById('map-heatmap-mode-dot');
+          if (banner) {
+            banner.style.display = 'flex';
+            banner.style.borderColor = 'rgba(16,185,129,0.5)';
+            banner.style.color = '#10b981';
+            if (bannerDot) bannerDot.style.background = '#10b981';
+            bannerText.textContent = `DATOS REALES • ${total.toLocaleString('es-AR')} domicilios con ${metricLabel}`;
+          }
+
+          const bbox = getBoundingBoxFromPoints(sortedPoints);
+          if (bbox) {
+            drawCalculatedHeatmapArea(bbox.minLat, bbox.maxLat, bbox.minLng, bbox.maxLng, total, sortedPoints.length);
+            renderHeatmapCalculatedSummaryCard({ min_lat: bbox.minLat, max_lat: bbox.maxLat, min_lng: bbox.minLng, max_lng: bbox.maxLng }, sortedPoints, sortedPoints.length, '0.0', 0);
+          }
+
+          updateHeatmapScaleLegend(layerType, null, sortedPoints);
+        }
+      }
+
+      // Pequeña pausa de 25ms para que el navegador pinte el mapa 100% limpio antes de comenzar a dibujar la zona 1
+      REAL_HEATMAP_CHUNK_TIMER = setTimeout(processNextZone, 25);
+    }
+
     function changeHeatmapLayer(layerType) {
       if (HEATMAP_PROGRESSIVE_TIMER) clearTimeout(HEATMAP_PROGRESSIVE_TIMER);
+      if (REAL_HEATMAP_CHUNK_TIMER) {
+        clearTimeout(REAL_HEATMAP_CHUNK_TIMER);
+        REAL_HEATMAP_CHUNK_TIMER = null;
+      }
       currentHeatmapLayer = layerType;
 
       // 1. Limpieza instantánea y forzada del mapa de calor anterior en el DOM (0 ms)
       if (gHeatmapLayer) {
         try {
+          if (typeof gHeatmapLayer.clear === 'function') gHeatmapLayer.clear();
           if (typeof gHeatmapLayer.onRemove === 'function') gHeatmapLayer.onRemove();
           if (gHeatmapLayer.canvas && gHeatmapLayer.canvas.parentNode) {
             gHeatmapLayer.canvas.parentNode.removeChild(gHeatmapLayer.canvas);
@@ -1478,7 +1584,9 @@
       try {
         const leftovers = document.querySelectorAll('.canvas-heatmap-overlay, .allmap-heatmap-canvas, canvas[data-heatmap-layer]');
         leftovers.forEach(c => {
-          if (c && c.parentNode) c.parentNode.removeChild(c);
+          const ctx = c.getContext('2d');
+          if (ctx) ctx.clearRect(0, 0, c.width, c.height);
+          if (c.parentNode) c.parentNode.removeChild(c);
         });
       } catch(e) {}
       clearCalculatedHeatmapAreas();
@@ -1564,47 +1672,13 @@
         }
       }
 
-      // ── SI TENEMOS DATOS REALES DE BIGQUERY (EN RAM O CACHÉ): REUTILIZARLOS AL INSTANTE (0 MB) ──
+      // ── SI TENEMOS DATOS REALES DE BIGQUERY (EN RAM O CACHÉ): CARGARLOS PROGRESIVAMENTE DE A ZONAS ──
       if (window.RAW_REAL_BQ_POINTS && window.RAW_REAL_BQ_POINTS.length > 0) {
         const reweighted = getRealPointsForLayer(window.RAW_REAL_BQ_POINTS, layerType);
         window.ACTIVE_REAL_BQ_POINTS = reweighted;
         window.IS_USING_REAL_BQ_HEATMAP = true;
 
-        createOrUpdateHeatmapLayer(reweighted);
-        if (gHeatmapLayer && typeof gHeatmapLayer.draw === 'function') {
-          gHeatmapLayer.draw();
-        }
-
-        // Una vez dibujado en pantalla, actualizar las etiquetas definitivas
-        if (srcBadge) {
-          srcBadge.textContent = 'Datos Reales (BigQuery GPS)';
-          srcBadge.style.color = '#10b981';
-          srcBadge.style.background = 'rgba(16,185,129,0.12)';
-          srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
-        }
-
-        if (countEl) countEl.textContent = `${reweighted.length.toLocaleString('es-AR')} domicilios (${metricLabel})`;
-
-        if (realPillText) realPillText.textContent = `Puntos Reales BQ (${reweighted.length.toLocaleString('es-AR')} domicilios)`;
-        if (realPill) { realPill.style.borderColor = '#10b981'; realPill.style.color = '#10b981'; }
-
-        if (banner) {
-          banner.style.display = 'flex';
-          banner.style.borderColor = 'rgba(16,185,129,0.5)';
-          banner.style.color = '#10b981';
-          if (bannerDot) bannerDot.style.background = '#10b981';
-          if (bannerText) bannerText.textContent = `DATOS REALES • ${reweighted.length.toLocaleString('es-AR')} domicilios con ${metricLabel}`;
-        }
-        updateHeatmapProgress(100);
-
-        // Trazar el marco perimetral cian neón para delimitar qué zona se cargó
-        const bbox = getBoundingBoxFromPoints(window.RAW_REAL_BQ_POINTS);
-        if (bbox) {
-          drawCalculatedHeatmapArea(bbox.minLat, bbox.maxLat, bbox.minLng, bbox.maxLng, reweighted.length, window.RAW_REAL_BQ_POINTS.length);
-          renderHeatmapCalculatedSummaryCard({ min_lat: bbox.minLat, max_lat: bbox.maxLat, min_lng: bbox.minLng, max_lng: bbox.maxLng }, reweighted, window.RAW_REAL_BQ_POINTS.length, '0.0', 0);
-        }
-
-        updateHeatmapScaleLegend(layerType, null, reweighted);
+        renderRealPointsProgressively(reweighted, metricLabel, layerType);
         return;
       }
 
@@ -1816,10 +1890,31 @@
         this.draw();
       }
 
-      draw() {
+      clear() {
+        if (this._rafId) cancelAnimationFrame(this._rafId);
+        if (this._debounceTimer) clearTimeout(this._debounceTimer);
+        this.points = [];
+        if (this.ctx && this.canvas) {
+          this.ctx.clearRect(0, 0, this.canvas.width || 5000, this.canvas.height || 5000);
+        }
+        if (this.offscreenCtx && this.offscreenCanvas) {
+          this.offscreenCtx.clearRect(0, 0, this.offscreenCanvas.width || 5000, this.offscreenCanvas.height || 5000);
+        }
+      }
+
+      setPoints(points, forceDraw = false) {
+        this.points = points || [];
+        if (this.points.length === 0) {
+          this.clear();
+          return;
+        }
+        this.draw(forceDraw);
+      }
+
+      draw(forceImmediate = false) {
         if (!this.canvas || !this.ctx || !this.getMap()) return;
         if (!this.getProjection()) {
-          setTimeout(() => this.draw(), 30);
+          setTimeout(() => this.draw(forceImmediate), 30);
           return;
         }
 
@@ -1828,6 +1923,12 @@
         if (window._isMapDragging) return;
 
         if (this._rafId) cancelAnimationFrame(this._rafId);
+
+        if (forceImmediate) {
+          this._lastRenderTime = performance.now();
+          this._renderHeatmap();
+          return;
+        }
 
         // Throttling defensivo de alto rendimiento al cambiar vista
         const now = performance.now();
