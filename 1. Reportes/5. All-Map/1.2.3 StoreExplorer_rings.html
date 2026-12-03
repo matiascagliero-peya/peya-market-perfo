@@ -592,21 +592,45 @@
 
       // Si no hay ninguna tienda seleccionada, limpiar polígonos pero MANTENER las casitas visibles
       if (idsArray.length === 0) {
-        activePolygonsMap.forEach(e => { if (e && e.polygon) e.polygon.setMap(null); });
-        activePolygonsMap.clear();
-        multiDatePolygonsMap.forEach(e => { if (e && e.polygon) e.polygon.setMap(null); });
-        multiDatePolygonsMap.clear();
-        ringCircles.forEach(c => { if (c) c.setMap(null); });
-        ringCircles = [];
-        // Actualizar casitas a estado no-seleccionado sin destruirlas
-        warehouseMarkersMap.forEach((marker, whId) => {
-          const w = allWarehouses.find(s => String(s.warehouse_id).trim() === whId);
-          if (w) {
-            const isStoreActive = isWarehouseActiveInMonth(w);
-            marker.setIcon(getWarehouseMarkerIcon(w.warehouse_name, false, isStoreActive));
-            marker.setZIndex(isStoreActive ? 60 : 20);
+        activePolygonsMap.forEach(e => {
+          if (e) {
+            if (e.polygon) e.polygon.setMap(null);
+            if (e.ghostPolygon) e.ghostPolygon.setMap(null);
+            if (e.subPolygons && Array.isArray(e.subPolygons)) {
+              e.subPolygons.forEach(p => { if (p) p.setMap(null); });
+            }
           }
         });
+        activePolygonsMap.clear();
+
+        multiDatePolygonsMap.forEach(e => {
+          if (e) {
+            if (e.polygon) e.polygon.setMap(null);
+            if (e.ghostPolygon) e.ghostPolygon.setMap(null);
+            if (e.subPolygons && Array.isArray(e.subPolygons)) {
+              e.subPolygons.forEach(p => { if (p) p.setMap(null); });
+            }
+          }
+        });
+        multiDatePolygonsMap.clear();
+
+        if (typeof window.clearBoundaryCablePolylines === 'function') {
+          window.clearBoundaryCablePolylines();
+        }
+        ringCircles.forEach(c => { if (c) c.setMap(null); });
+        ringCircles = [];
+
+        // Actualizar casitas a estado no-seleccionado sin destruirlas
+        if (typeof warehouseMarkersMap !== 'undefined' && warehouseMarkersMap) {
+          warehouseMarkersMap.forEach((marker, whId) => {
+            const w = allWarehouses.find(s => String(s.warehouse_id).trim() === whId);
+            if (w) {
+              const isStoreActive = isWarehouseActiveInMonth(w);
+              marker.setIcon(getWarehouseMarkerIcon(w.warehouse_name, false, isStoreActive));
+              marker.setZIndex(isStoreActive ? 60 : 20);
+            }
+          });
+        }
         return;
       }
 

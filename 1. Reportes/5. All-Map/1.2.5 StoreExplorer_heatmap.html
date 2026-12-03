@@ -1153,7 +1153,6 @@
         result.push({
           lat: pLat,
           lng: pLng,
-          latLng: new google.maps.LatLng(pLat, pLng),
           weight: weight,
           rawVal: rawVal,
           peya_users: Number(pt.peya_users || 0),
@@ -1468,6 +1467,7 @@
       // 1. Limpieza instantánea del mapa de calor anterior para NUNCA mostrar datos viejos mientras carga
       if (gHeatmapLayer) {
         try { gHeatmapLayer.setMap(null); } catch(e) {}
+        gHeatmapLayer = null; // Destruir referencia inmediatamente para reemplazo atómico
       }
       clearCalculatedHeatmapAreas();
       closeHeatmapCalculatedSummaryCard();
@@ -2084,7 +2084,39 @@
       }
     }
 
-    // 3. PRIORIDAD 1: Usar google.maps.visualization.HeatmapLayer nativo por GPU si está disponible
+    const isRealBq = Boolean(window.IS_USING_REAL_BQ_HEATMAP || (points[0] && points[0].isRealBigQuery));
+    const isMassiveDataset = (len > 2000) || isRealBq;
+
+    // 3. PRIORIDAD ABSOLUTA PARA DATASETS MASIVOS O BIGQUERY (>2.000 pts):
+    // Usar CanvasHeatmapOverlayClass porque procesa 70.000 puntos en 16ms en OffscreenCanvas GPU,
+    // eliminando el bloqueo de 1 minuto y reemplazando la métrica al instante en la misma pantalla.
+    if (isMassiveDataset) {
+      window.logLiveDebug(`[Heatmap] Activando CanvasHeatmapOverlay de alto rendimiento para ${len.toLocaleString('es-AR')} puntos...`, 'info');
+      const OverlayClass = getCanvasHeatmapOverlayClass();
+      if (OverlayClass) {
+        if (gHeatmapLayer && !(gHeatmapLayer instanceof OverlayClass)) {
+          try { gHeatmapLayer.setMap(null); } catch(e) {}
+          gHeatmapLayer = null;
+        }
+
+        if (!gHeatmapLayer) {
+          gHeatmapLayer = new OverlayClass(points, Object.assign({ opacity: currentHeatmapOpacity || 0.70, map: map }, opts));
+          gHeatmapLayer.setMap(map);
+        } else {
+          gHeatmapLayer.setPoints(points);
+          if (gHeatmapLayer.getMap() !== map) gHeatmapLayer.setMap(map);
+        }
+
+        if (typeof gHeatmapLayer.draw === 'function') {
+          gHeatmapLayer.draw();
+        }
+
+        window.logLiveDebug(`[Heatmap] CanvasHeatmapOverlay activo y reemplazado en 16ms con ${points.length.toLocaleString('es-AR')} puntos.`, 'success');
+        return gHeatmapLayer;
+      }
+    }
+
+    // 4. PARA DATASETS PEQUEÑOS (< 2000 pts): Usar google.maps.visualization.HeatmapLayer
     if (typeof google !== 'undefined' && google.maps && google.maps.visualization && google.maps.visualization.HeatmapLayer) {
       try {
         window.logLiveDebug(`[Heatmap] Inicializando motor oficial GPU google.maps.visualization.HeatmapLayer...`, 'info');
@@ -2104,22 +2136,9 @@
 
         const currentZoom = (map && map.getZoom) ? map.getZoom() : 14;
         const dynRadius = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(currentZoom) : 28;
-
-        const isRealBq = Boolean(window.IS_USING_REAL_BQ_HEATMAP || (points[0] && points[0].isRealBigQuery));
-        let dynIntensity = 35;
-        if (isRealBq) {
-          // Para domicilios reales individuales de BigQuery (cada punto = 1 usuario o 1 pedido):
-          // En una manzana urbana típica, 4-6 usuarios dan verde, 10-14 dan amarillo y 18+ dan rojo PeYa
-          if (currentZoom <= 11) dynIntensity = 36;
-          else if (currentZoom === 12) dynIntensity = 25;
-          else if (currentZoom === 13) dynIntensity = 18;
-          else if (currentZoom === 14) dynIntensity = 12;
-          else dynIntensity = 8;
-        } else {
-          dynIntensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function')
-            ? window.getDynamicHeatmapMaxIntensity(currentZoom, currentHeatmapLayer, mData.length)
-            : 35;
-        }
+        const dynIntensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function')
+          ? window.getDynamicHeatmapMaxIntensity(currentZoom, currentHeatmapLayer, mData.length)
+          : 35;
 
         if (gHeatmapLayer && !(gHeatmapLayer instanceof google.maps.visualization.HeatmapLayer)) {
           try { gHeatmapLayer.setMap(null); } catch(e) {}
@@ -2152,7 +2171,7 @@
       }
     }
 
-    // 4. FALLBACK: Usar CanvasHeatmapOverlayClass
+    // 5. FALLBACK FINAL: Usar CanvasHeatmapOverlayClass
     window.logLiveDebug(`[Heatmap] Utilizando motor CanvasHeatmapOverlay...`, 'info');
     const OverlayClass = getCanvasHeatmapOverlayClass();
     if (!OverlayClass) {

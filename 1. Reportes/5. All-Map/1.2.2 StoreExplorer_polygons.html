@@ -2782,20 +2782,71 @@
           selectedWarehouseIds.add(idStr);
         });
       } else {
-        // Limpiar absolutamente TODOS los almacenes seleccionados de raíz para que no queden shapes huérfanos
+        // 1. Desactivar autofiltrado de viewport para que el mapa no vuelva a activar tiendas al moverse
+        isViewportFilterActive = false;
+        const vpToggle = document.getElementById('viewport-filter-toggle');
+        if (vpToggle) vpToggle.checked = false;
+
+        // 2. Limpiar absolutamente TODOS los almacenes seleccionados de raíz
         selectedWarehouseIds.forEach(idStr => {
           removePolygonsForWarehouse(idStr);
           manuallyDeselectedIds.add(idStr);
         });
         selectedWarehouseIds.clear();
+
+        // 3. Registrar como deseleccionados manualmente para evitar resurrección automática
+        allWarehouses.forEach(w => {
+          manuallyDeselectedIds.add(String(w.warehouse_id).trim());
+        });
+
+        // 4. Limpiar exhaustivamente activePolygonsMap y sus subPolígonos
+        activePolygonsMap.forEach(e => {
+          if (e) {
+            if (e.polygon) { e.polygon.setMap(null); google.maps.event.clearInstanceListeners(e.polygon); }
+            if (e.ghostPolygon) { e.ghostPolygon.setMap(null); google.maps.event.clearInstanceListeners(e.ghostPolygon); }
+            if (e.subPolygons && Array.isArray(e.subPolygons)) {
+              e.subPolygons.forEach(p => { if (p) { p.setMap(null); google.maps.event.clearInstanceListeners(p); } });
+            }
+          }
+        });
+        activePolygonsMap.clear();
+
+        // 5. Limpiar exhaustivamente multiDatePolygonsMap y sus subPolígonos
         multiDatePolygonsMap.forEach(e => {
-          if (e && e.polygon) {
-            e.polygon.setMap(null);
-            google.maps.event.clearInstanceListeners(e.polygon);
+          if (e) {
+            if (e.polygon) { e.polygon.setMap(null); google.maps.event.clearInstanceListeners(e.polygon); }
+            if (e.ghostPolygon) { e.ghostPolygon.setMap(null); google.maps.event.clearInstanceListeners(e.ghostPolygon); }
+            if (e.subPolygons && Array.isArray(e.subPolygons)) {
+              e.subPolygons.forEach(p => { if (p) { p.setMap(null); google.maps.event.clearInstanceListeners(p); } });
+            }
           }
         });
         multiDatePolygonsMap.clear();
+
+        // 6. Limpiar flechas perimetrales
+        if (typeof window.clearBoundaryCablePolylines === 'function') {
+          window.clearBoundaryCablePolylines();
+        }
+
+        // 7. Limpiar cuadrículas y anillos
         clearGridPolygons();
+        if (ringCircles && Array.isArray(ringCircles)) {
+          ringCircles.forEach(c => { if (c) c.setMap(null); });
+          ringCircles = [];
+        }
+
+        // 8. Resetear marcadores a estado no seleccionado
+        if (typeof warehouseMarkersMap !== 'undefined' && warehouseMarkersMap) {
+          warehouseMarkersMap.forEach((marker, whId) => {
+            const w = allWarehouses.find(s => String(s.warehouse_id).trim() === whId);
+            if (w) {
+              const isStoreActive = isWarehouseActiveInMonth(w);
+              marker.setIcon(getWarehouseMarkerIcon(w.warehouse_name, false, isStoreActive));
+              marker.setZIndex(isStoreActive ? 60 : 20);
+            }
+          });
+        }
+
         if (lastLoadedMetricsPayload) {
           lastLoadedMetricsPayload.stores = [];
           renderComparativeKpiTable(lastLoadedMetricsPayload);
