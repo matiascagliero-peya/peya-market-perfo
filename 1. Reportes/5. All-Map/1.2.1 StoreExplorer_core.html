@@ -155,6 +155,97 @@
     };
 
     // ============================================================
+    // MOTOR DE TELEMETRÍA Y MEDICIÓN CONTINUA DE FPS EN VIVO
+    // Muestreo preciso a 60 FPS mediante requestAnimationFrame
+    // ============================================================
+    var liveFpsState = {
+      fps: 60,
+      min: 60,
+      max: 60,
+      avg: 60,
+      history: [],
+      frameCount: 0,
+      lastTickTime: performance.now(),
+      lastDropLogTime: 0
+    };
+
+    function startLiveFpsMeter() {
+      function tick(now) {
+        liveFpsState.frameCount++;
+        const elapsed = now - liveFpsState.lastTickTime;
+        if (elapsed >= 350) { // Actualizar cada 350ms para respuesta fluida e instantánea
+          const currentFps = Math.min(60, Math.round((liveFpsState.frameCount * 1000) / elapsed));
+          liveFpsState.fps = currentFps;
+          liveFpsState.frameCount = 0;
+          liveFpsState.lastTickTime = now;
+
+          if (currentFps < liveFpsState.min && currentFps > 5) liveFpsState.min = currentFps;
+          if (currentFps > liveFpsState.max) liveFpsState.max = currentFps;
+
+          liveFpsState.history.push(currentFps);
+          if (liveFpsState.history.length > 25) liveFpsState.history.shift();
+
+          const sum = liveFpsState.history.reduce((a, b) => a + b, 0);
+          liveFpsState.avg = Math.round(sum / liveFpsState.history.length);
+
+          // Si hay caída brusca de frames (< 30 FPS) durante interacción, registrar evento
+          if (currentFps < 30 && (now - liveFpsState.lastDropLogTime > 4000)) {
+            liveFpsState.lastDropLogTime = now;
+            if (typeof window.logPerfEvent === 'function') {
+              window.logPerfEvent('SYSTEM', 'FrameDropWarning', currentFps, `Caída a ${currentFps} FPS (Jank detectado en interacción)`);
+            }
+          }
+
+          updateLiveFpsDom();
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    function updateLiveFpsDom() {
+      const modal = document.getElementById('perf-profiler-modal');
+      if (!modal || modal.style.display !== 'flex') return;
+
+      const valFps = document.getElementById('perf-val-fps');
+      const badgeFps = document.getElementById('perf-kpi-fps-badge');
+      const minFps = document.getElementById('perf-min-fps');
+      const avgFps = document.getElementById('perf-avg-fps');
+      const pulseDot = document.getElementById('perf-fps-pulse-dot');
+      const liveFpsEl = document.getElementById('perf-kpi-live-fps');
+
+      const fps = liveFpsState.fps;
+      let col = '#10b981'; // 50+ FPS verde fluido
+      let bgCol = 'rgba(16,185,129,0.14)';
+      let statusText = 'Fluido';
+
+      if (fps < 30) {
+        col = '#ef4444'; // < 30 FPS rojo (caída)
+        bgCol = 'rgba(239,68,68,0.18)';
+        statusText = 'Caída';
+      } else if (fps < 50) {
+        col = '#f59e0b'; // 30-49 FPS ámbar
+        bgCol = 'rgba(245,158,11,0.18)';
+        statusText = 'Moderado';
+      }
+
+      if (valFps) valFps.textContent = String(fps);
+      if (liveFpsEl) liveFpsEl.style.color = col;
+      if (badgeFps) {
+        badgeFps.textContent = `${fps} FPS • ${statusText}`;
+        badgeFps.style.color = col;
+        badgeFps.style.background = bgCol;
+      }
+      if (pulseDot) pulseDot.style.background = col;
+      if (minFps) minFps.textContent = `${liveFpsState.min}`;
+      if (avgFps) avgFps.textContent = `${liveFpsState.avg}`;
+    }
+
+    if (typeof requestAnimationFrame !== 'undefined') {
+      startLiveFpsMeter();
+    }
+
+    // ============================================================
     // MONITOR DE RENDIMIENTO & LOGS DEL SISTEMA (PERFORMANCE PROFILER)
     // Medición milimétrica de latencias, render, BigQuery y memoria
     // ============================================================

@@ -1324,13 +1324,23 @@
 
       <!-- Resumen Ejecutivo (KPIs en vivo) -->
       <div class="perf-kpi-grid">
-        <div class="perf-kpi-card">
+        <div class="perf-kpi-card" id="perf-card-fps">
           <div class="perf-kpi-title">
-            <span>Último Render</span>
-            <span id="perf-kpi-fps-badge" style="font-size:8.5px; color:#10b981; font-weight:800;">60 FPS</span>
+            <span style="display:inline-flex; align-items:center; gap:4px;">
+              <span id="perf-fps-pulse-dot" style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#10b981;"></span>
+              <span>FPS EN VIVO</span>
+            </span>
+            <span id="perf-kpi-fps-badge" style="font-size:8.5px; color:#10b981; font-weight:800; background:rgba(16,185,129,0.12); padding:1px 5px; border-radius:3px;">60 FPS • Fluido</span>
           </div>
-          <div id="perf-kpi-last-render" class="perf-kpi-value">0 ms</div>
-          <div id="perf-kpi-avg-render" class="perf-kpi-sub">Promedio: —</div>
+          <div id="perf-kpi-live-fps" class="perf-kpi-value" style="color:#10b981; display:flex; align-items:baseline; gap:4px;">
+            <span id="perf-val-fps">60</span>
+            <span style="font-size:10px; font-weight:700; color:#94a3b8;">FPS</span>
+          </div>
+          <div id="perf-kpi-fps-stats" class="perf-kpi-sub" style="display:flex; justify-content:space-between; font-size:8.5px;">
+            <span>Mín: <b id="perf-min-fps" style="color:#f8fafc;">60</b></span>
+            <span>Prom: <b id="perf-avg-fps" style="color:#f8fafc;">60</b></span>
+            <span>Render: <b id="perf-last-render-ms" style="color:#38bdf8;">0ms</b></span>
+          </div>
         </div>
 
         <div class="perf-kpi-card">
