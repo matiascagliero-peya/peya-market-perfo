@@ -77,6 +77,63 @@
       cpo: '12. Rider CPO Dmarts ($ costo de envío)'
     };
 
+    /**
+     * Calcula la sumatoria real de usuarios, compradores y pedidos censados
+     * a partir de los puntos geográficos de BigQuery.
+     * Permite mostrar siempre el censo real de personas (Platform MAUs, Dmart MAUs o Pedidos)
+     * en lugar del conteo técnico de puntos/domicilios GPS.
+     */
+    function getHeatmapCensusSummary(points, layerType) {
+      if (!points || !Array.isArray(points) || points.length === 0) {
+        return {
+          totalUsers: 0,
+          totalDmartUsers: 0,
+          totalOrders: 0,
+          activeMetricTotal: 0,
+          displayText: '0 usuarios censados',
+          shortText: '0 censados'
+        };
+      }
+
+      let pUsers = 0, dUsers = 0, dOrders = 0;
+      const len = points.length;
+      for (let i = 0; i < len; i++) {
+        const pt = points[i];
+        pUsers += Number(pt.peya_users !== undefined ? pt.peya_users : (pt.peya_users || 0));
+        dUsers += Number(pt.dmart_users !== undefined ? pt.dmart_users : (pt.dmart_users || 0));
+        dOrders += Number(pt.dmart_orders !== undefined ? pt.dmart_orders : (pt.dmart_orders || 0));
+      }
+
+      const type = String(layerType || currentHeatmapLayer || 'peya_maus').toLowerCase();
+      let metricTotal = pUsers;
+      let label = 'usuarios censados';
+
+      if (type === 'dmart_maus') {
+        metricTotal = dUsers;
+        label = 'compradores Dmart censados';
+      } else if (type === 'orders') {
+        metricTotal = dOrders;
+        label = 'pedidos Dmart censados';
+      } else if (type === 'penetration') {
+        metricTotal = dUsers;
+        const pen = pUsers > 0 ? ((dUsers / pUsers) * 100).toFixed(1) : '0.0';
+        label = `compradores (${pen}% penetración)`;
+      } else if (type === 'frequency') {
+        metricTotal = dOrders;
+        const freq = dUsers > 0 ? (dOrders / dUsers).toFixed(2) : '0.0';
+        label = `pedidos (${freq} frec.)`;
+      }
+
+      return {
+        totalUsers: pUsers,
+        totalDmartUsers: dUsers,
+        totalOrders: dOrders,
+        activeMetricTotal: metricTotal,
+        displayText: `${metricTotal.toLocaleString('es-AR')} ${label}`,
+        shortText: `${metricTotal.toLocaleString('es-AR')} ${type === 'orders' ? 'pedidos' : 'usuarios'}`
+      };
+    }
+
     function updateHeatmapVerificationUI(isActive, libStatus, pointsCount, metricLabel) {
       const box = document.getElementById('heatmap-status-box');
       if (!box) return;
@@ -997,9 +1054,10 @@
         srcBadge.style.borderColor = 'rgba(16,185,129,0.3)';
       }
 
+      const census = getHeatmapCensusSummary(rawPoints, targetLayer);
       const pointsCountEl = document.getElementById('heatmap-points-count');
       if (pointsCountEl) {
-        pointsCountEl.textContent = `${rawPoints.length.toLocaleString('es-AR')} domicilios (Memoria)`;
+        pointsCountEl.textContent = `${census.displayText} (Memoria)`;
       }
 
       const banner = document.getElementById('map-heatmap-mode-banner');
@@ -1010,10 +1068,10 @@
         banner.style.borderColor = 'rgba(16,185,129,0.5)';
         banner.style.color = '#10b981';
         if (bannerDot) bannerDot.style.background = '#10b981';
-        if (bannerText) bannerText.textContent = `${rawPoints.length.toLocaleString('es-AR')} domicilios cargados de tu memoria interna (${zone ? zone.zoneLabel : 'Zona'}) • 0 MB BQ`;
+        if (bannerText) bannerText.textContent = `${census.displayText} cargados de tu memoria interna (${zone ? zone.zoneLabel : 'Zona'}) • 0 MB BQ`;
       }
 
-      showToast(`${rawPoints.length.toLocaleString('es-AR')} domicilios cargados desde tu memoria interna (0 MB BigQuery)`, 'success');
+      showToast(`${census.displayText} cargados desde tu memoria interna (0 MB BigQuery)`, 'success');
       updateHeatmapMemoryStatusUI();
     }
 
@@ -1181,15 +1239,10 @@
 
         createOrUpdateHeatmapLayer(realPoints);
 
-        let totalUsers = 0;
-        let totalOrders = 0;
-        cachedRaw.forEach(p => {
-          totalUsers += Number(p.peya_users || 0);
-          totalOrders += Number(p.dmart_orders || 0);
-        });
+        const census = getHeatmapCensusSummary(cachedRaw, currentHeatmapLayer);
 
         const countEl = document.getElementById('heatmap-points-count');
-        if (countEl) countEl.textContent = `${totalUsers.toLocaleString('es-AR')} usuarios únicos (${cachedRaw.length.toLocaleString('es-AR')} domicilios) • 100% Censado`;
+        if (countEl) countEl.textContent = `${census.displayText} • 100% Censado`;
 
         const srcBadge = document.getElementById('heatmap-data-source-badge');
         if (srcBadge) {
@@ -1201,7 +1254,7 @@
 
         const pill = document.getElementById('map-heatmap-bq-pill');
         const pillText = document.getElementById('map-heatmap-bq-pill-text');
-        if (pillText) pillText.textContent = `${totalUsers.toLocaleString('es-AR')} usuarios (100% Censado • ${cachedRaw.length.toLocaleString('es-AR')} domicilios)`;
+        if (pillText) pillText.textContent = `Censo Real BQ: ${census.displayText}`;
         if (pill) {
           pill.style.borderColor = '#10b981';
           pill.style.color = '#10b981';
@@ -1215,16 +1268,16 @@
           banner.style.borderColor = 'rgba(16,185,129,0.5)';
           banner.style.color = '#10b981';
           if (bannerDot) bannerDot.style.background = '#10b981';
-          if (bannerText) bannerText.textContent = `CENSO 100% COMPLETO (BIGQUERY GPS) • ${totalUsers.toLocaleString('es-AR')} usuarios censados en ${cachedRaw.length.toLocaleString('es-AR')} domicilios (0 omitidos • Caché Local • 0 MB)`;
+          bannerText.textContent = `CENSO 100% COMPLETO (BIGQUERY GPS) • ${census.displayText} (0 omitidos • Caché Local • 0 MB)`;
         }
 
         // Dibujar marco perimetral visual en forma de cuadrado del área censada por BigQuery
-        drawCalculatedHeatmapArea(payload.min_lat, payload.max_lat, payload.min_lng, payload.max_lng, realPoints.length, totalUsers);
+        drawCalculatedHeatmapArea(payload.min_lat, payload.max_lat, payload.min_lng, payload.max_lng, realPoints.length, census.activeMetricTotal);
 
         // Mostrar la ventana fija con las ubicaciones y métricas del área censada por BigQuery
-        renderHeatmapCalculatedSummaryCard(payload, realPoints, totalUsers, '0.0', 0);
+        renderHeatmapCalculatedSummaryCard(payload, realPoints, census.activeMetricTotal, '0.0', 0);
 
-        showToast(`Censo 100% cargado desde memoria: ${totalUsers.toLocaleString('es-AR')} usuarios únicos (${cachedRaw.length.toLocaleString('es-AR')} domicilios GPS • 0 MB)`, 'info');
+        showToast(`Censo 100% cargado desde memoria: ${census.displayText} (0 MB)`, 'info');
         updateHeatmapScaleLegend(currentHeatmapLayer, null, realPoints);
         return;
       }
@@ -1255,14 +1308,9 @@
 
                 createOrUpdateHeatmapLayer(realPoints);
 
-                let totalUsers = 0;
-                let totalOrders = 0;
-                res.points.forEach(p => {
-                  totalUsers += Number(p.peya_users || 0);
-                  totalOrders += Number(p.dmart_orders || 0);
-                });
+                const census = getHeatmapCensusSummary(res.points, currentHeatmapLayer);
 
-                // Mostrar exactamente los puntos cargados en la barra lateral
+                // Mostrar exactamente los usuarios censados en la barra lateral
                 const srcBadge = document.getElementById('heatmap-data-source-badge');
                 if (srcBadge) {
                   srcBadge.textContent = 'Censo 100% Real (BigQuery GPS)';
@@ -1273,7 +1321,7 @@
 
                 const countEl = document.getElementById('heatmap-points-count');
                 if (countEl) {
-                  countEl.textContent = `${totalUsers.toLocaleString('es-AR')} usuarios únicos (${realPoints.length.toLocaleString('es-AR')} domicilios) • 100% Censado`;
+                  countEl.textContent = `${census.displayText} • 100% Censado`;
                 }
 
                 const mb = (Number(res.bytesProcessed || 0) / (1024 * 1024)).toFixed(1);
@@ -1281,7 +1329,7 @@
 
                 // Mostrar en la píldora superior flotante
                 if (pillText) {
-                  pillText.textContent = `${totalUsers.toLocaleString('es-AR')} usuarios (100% Censado • ${realPoints.length.toLocaleString('es-AR')} domicilios)`;
+                  pillText.textContent = `Censo Real BQ: ${census.displayText}`;
                 }
                 if (pill) {
                   pill.style.borderColor = '#10b981';
@@ -1297,7 +1345,7 @@
                   banner.style.borderColor = 'rgba(16,185,129,0.5)';
                   banner.style.color = '#10b981';
                   if (bannerDot) bannerDot.style.background = '#10b981';
-                  bannerText.textContent = `CENSO 100% COMPLETO (BIGQUERY GPS) • ${totalUsers.toLocaleString('es-AR')} usuarios censados en ${realPoints.length.toLocaleString('es-AR')} domicilios (0 omitidos • ${mb} MB • ${slots} Slots)`;
+                  bannerText.textContent = `CENSO 100% COMPLETO (BIGQUERY GPS) • ${census.displayText} (0 omitidos • ${mb} MB • ${slots} Slots)`;
                 }
 
                 // Guardar permanentemente en la caja de última consulta en la barra lateral
@@ -1305,11 +1353,11 @@
                 const bqDetails = document.getElementById('heatmap-last-bq-details');
                 const bqTime = document.getElementById('heatmap-last-bq-time');
                 if (bqBox) bqBox.style.display = 'block';
-                if (bqDetails) bqDetails.textContent = `${mb} MB facturados • ${slots} Slots • ${totalUsers.toLocaleString('es-AR')} usuarios (${realPoints.length.toLocaleString('es-AR')} domicilios)`;
+                if (bqDetails) bqDetails.textContent = `${mb} MB facturados • ${slots} Slots • ${census.displayText}`;
                 if (bqTime) bqTime.textContent = new Date().toTimeString().split(' ')[0];
 
                 // Registrar en los logs de diagnóstico en vivo
-                window.logLiveDebug(`[BigQuery OK] Censo 100% completo: ${totalUsers} usuarios en ${realPoints.length} domicilios GPS | ${mb} MB facturados | ${slots} Slots`, 'success');
+                window.logLiveDebug(`[BigQuery OK] Censo 100% completo: ${census.displayText} | ${mb} MB facturados | ${slots} Slots`, 'success');
 
                 // Actualizar contador del navbar de forma inmediata e inquebrantable
                 window.recordBigQueryConsumption(res.bytesProcessed, res.monthBytesProcessed);
@@ -1317,10 +1365,10 @@
                 updateHeatmapScaleLegend(currentHeatmapLayer, null, realPoints);
 
                 // Dibujar líneas perimetrales visuales del área calculada por BigQuery
-                drawCalculatedHeatmapArea(payload.min_lat, payload.max_lat, payload.min_lng, payload.max_lng, realPoints.length, totalUsers);
+                drawCalculatedHeatmapArea(payload.min_lat, payload.max_lat, payload.min_lng, payload.max_lng, realPoints.length, census.activeMetricTotal);
 
                 // Mostrar la ventana fija con las ubicaciones y métricas del área censada por BigQuery
-                renderHeatmapCalculatedSummaryCard(payload, realPoints, totalUsers, mb, slots);
+                renderHeatmapCalculatedSummaryCard(payload, realPoints, census.activeMetricTotal, mb, slots);
 
                 showToast(`BigQuery completado y guardado en almacenamiento local: ${realPoints.length.toLocaleString('es-AR')} domicilios reales cargados (${mb} MB procesados • ${slots} Slots)`, 'success');
               } else {
@@ -1517,9 +1565,10 @@
           REAL_HEATMAP_CHUNK_TIMER = setTimeout(processNextZone, 45);
         } else {
           REAL_HEATMAP_CHUNK_TIMER = null;
-          updateHeatmapProgress(100, `Mapa de calor cargado (${total.toLocaleString('es-AR')} domicilios)`);
+          const census = getHeatmapCensusSummary(sortedPoints, layerType);
+          updateHeatmapProgress(100, `Mapa de calor cargado (${census.displayText})`);
 
-          // Una vez cargado el 100%, actualizar las etiquetas definitivas
+          // Una vez cargado el 100%, actualizar las etiquetas definitivas con el censo real de personas
           const srcBadge = document.getElementById('heatmap-data-source-badge');
           if (srcBadge) {
             srcBadge.textContent = 'Datos Reales (BigQuery GPS)';
@@ -1529,10 +1578,10 @@
           }
 
           const countEl = document.getElementById('heatmap-points-count');
-          if (countEl) countEl.textContent = `${total.toLocaleString('es-AR')} domicilios (${metricLabel})`;
+          if (countEl) countEl.textContent = census.displayText;
 
           const realPillText = document.getElementById('map-heatmap-bq-pill-text');
-          if (realPillText) realPillText.textContent = `Puntos Reales BQ (${total.toLocaleString('es-AR')} domicilios)`;
+          if (realPillText) realPillText.textContent = `Censo Real BQ (${census.displayText})`;
           const realPill = document.getElementById('map-heatmap-bq-pill');
           if (realPill) { realPill.style.borderColor = '#10b981'; realPill.style.color = '#10b981'; }
 
@@ -1544,7 +1593,7 @@
             banner.style.borderColor = 'rgba(16,185,129,0.5)';
             banner.style.color = '#10b981';
             if (bannerDot) bannerDot.style.background = '#10b981';
-            bannerText.textContent = `DATOS REALES • ${total.toLocaleString('es-AR')} domicilios con ${metricLabel}`;
+            bannerText.textContent = `DATOS REALES • ${census.displayText}`;
           }
 
           const bbox = getBoundingBoxFromPoints(sortedPoints);
