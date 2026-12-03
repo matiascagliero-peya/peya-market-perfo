@@ -3807,9 +3807,10 @@
     }
 
     // ============================================================
-    // CABLE PERIMETRAL ANIMADO CON DIRECCIÓN (SIEMPRE ACTIVO)
+    // CABLE PERIMETRAL ANIMADO CON DIRECCIÓN (APAGADO POR DEFECTO)
     // Banda negra sólida con flechas luminosas de alto contraste
     // ============================================================
+    var isBoundaryCableEnabled = false; // APAGADO POR DEFECTO (activable desde el botón en el menú lateral o tecla B)
     var boundaryCablePolylines = new Map(); // whId -> google.maps.Polyline
     var boundaryAnimationTimer = null;
     var boundaryAnimOffset = 0;
@@ -4073,6 +4074,48 @@
         boundaryAnimationTimer = null;
       }
     }
+
+    // Activa o desactiva las flechas animadas con movimiento en el borde del shape (Apagadas por defecto)
+    function toggleBoundaryCableAnimation(forceState = null) {
+      if (forceState !== null) {
+        isBoundaryCableEnabled = Boolean(forceState);
+      } else {
+        isBoundaryCableEnabled = !isBoundaryCableEnabled;
+      }
+
+      const btn = document.getElementById('toolbar-toggle-boundary-cable-btn');
+      const txt = document.getElementById('toolbar-boundary-cable-btn-text');
+
+      if (isBoundaryCableEnabled) {
+        if (btn) {
+          btn.style.background = 'rgba(234,4,78,0.12)';
+          btn.style.borderColor = 'rgba(234,4,78,0.45)';
+          btn.style.color = '#ea044e';
+        }
+        if (txt) txt.textContent = 'Flechas Borde: ON';
+        showToast('Flechas animadas del borde activadas (B)', 'info');
+
+        // Redibujar cables para todos los almacenes activos
+        activePolygonsMap.forEach((entry, normId) => {
+          if (entry && (entry.polygon || entry.coords)) {
+            let sCol = (entry.polygon && entry.polygon.get && entry.polygon.get('strokeColor')) || '#ea044e';
+            createBoundaryCableForWarehouse(normId, entry.coords, sCol, entry.polygon);
+          }
+        });
+        startBoundaryCableAnimation();
+      } else {
+        if (btn) {
+          btn.style.background = 'var(--bg-sheet-card)';
+          btn.style.borderColor = 'var(--border-sheet)';
+          btn.style.color = 'var(--text-sheet-body)';
+        }
+        if (txt) txt.textContent = 'Flechas Borde: OFF';
+        showToast('Flechas animadas del borde desactivadas (B)', 'info');
+        clearBoundaryCablePolylines();
+      }
+    }
+    window.toggleBoundaryCableAnimation = toggleBoundaryCableAnimation;
+    window.toggleBoundaryCableVisibility = toggleBoundaryCableAnimation;
 
     function getWarehousePosition(w) {
       if (!w) return null;

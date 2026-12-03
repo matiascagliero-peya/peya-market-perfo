@@ -842,20 +842,22 @@
         drawGridOnMap();
       }
 
-      // 6. Asegurar que las líneas perimetrales (banda negra con flechas del color del shape o paleta múltiple) estén activas
-      activePolygonsMap.forEach((entry, normId) => {
-        if (entry && (entry.polygon || entry.coords)) {
-          let sCol = (entry.polygon && entry.polygon.get && entry.polygon.get('strokeColor')) || '#ea044e';
-          const activeIds = Array.from(selectedWarehouseIds);
-          const whIndex = activeIds.indexOf(normId);
-          if (whIndex >= 0 && activeIds.length > 1) {
-            const pal = MULTI_WAREHOUSE_PALETTE[whIndex % MULTI_WAREHOUSE_PALETTE.length];
-            sCol = pal.arrow || pal.stroke;
+      // 6. Asegurar que las líneas perimetrales con flechas solo se activen si el usuario encendió el botón
+      if (typeof isBoundaryCableEnabled !== 'undefined' && isBoundaryCableEnabled) {
+        activePolygonsMap.forEach((entry, normId) => {
+          if (entry && (entry.polygon || entry.coords)) {
+            let sCol = (entry.polygon && entry.polygon.get && entry.polygon.get('strokeColor')) || '#ea044e';
+            const activeIds = Array.from(selectedWarehouseIds);
+            const whIndex = activeIds.indexOf(normId);
+            if (whIndex >= 0 && activeIds.length > 1) {
+              const pal = MULTI_WAREHOUSE_PALETTE[whIndex % MULTI_WAREHOUSE_PALETTE.length];
+              sCol = pal.arrow || pal.stroke;
+            }
+            createBoundaryCableForWarehouse(normId, entry.coords, sCol, entry.polygon);
           }
-          createBoundaryCableForWarehouse(normId, entry.coords, sCol, entry.polygon);
-        }
-      });
-      startBoundaryCableAnimation();
+        });
+        startBoundaryCableAnimation();
+      }
 
       const selectedStores = allWarehouses.filter(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
 

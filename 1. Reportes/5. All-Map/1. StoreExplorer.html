@@ -589,6 +589,22 @@
             <div class="shortcut-tip-desc">Presioná <b>Q</b> para ocultar o <b>W</b> para abrir la ventana de tiendas.</div>
           </div>
         </button>
+
+        <!-- Botón para Flechas Animadas al Borde del Shape (Apagadas por defecto) -->
+        <button id="toolbar-toggle-boundary-cable-btn" class="toolbar-select has-shortcut-tip" style="text-align:center; font-weight:700; background:var(--bg-sheet-card); border:1px solid var(--border-sheet); color:var(--text-sheet-body); margin-top:2px; display:flex; align-items:center; justify-content:center; gap:6px; cursor:pointer;" onclick="toggleBoundaryCableAnimation()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="13 17 18 12 13 7"></polyline>
+            <polyline points="6 17 11 12 6 7"></polyline>
+          </svg>
+          <span id="toolbar-boundary-cable-btn-text">Flechas Borde: OFF</span>
+          <div class="shortcut-tip-box tip-left">
+            <div class="shortcut-tip-header">
+              <span class="shortcut-tip-title">Flechas de Borde</span>
+              <kbd class="shortcut-kbd">B</kbd>
+            </div>
+            <div class="shortcut-tip-desc">Activar o desactivar las flechas animadas con movimiento en el borde de los shapes.</div>
+          </div>
+        </button>
       </div>
     </div>
 
