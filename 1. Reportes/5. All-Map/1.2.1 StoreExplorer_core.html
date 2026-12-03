@@ -156,7 +156,7 @@
 
     // ============================================================
     // MOTOR DE TELEMETRÍA Y MEDICIÓN CONTINUA DE FPS EN VIVO
-    // Muestreo preciso a 60 FPS mediante requestAnimationFrame
+    // Muestreo preciso cada 300ms con registro de caídas y cronología
     // ============================================================
     var liveFpsState = {
       fps: 60,
@@ -164,35 +164,76 @@
       max: 60,
       avg: 60,
       history: [],
+      timeline: [], // Muestras cronológicas completas para copiar al reporte
       frameCount: 0,
       lastTickTime: performance.now(),
-      lastDropLogTime: 0
+      lastDropLogTime: 0,
+      jankCount: 0,
+      severeJankCount: 0
     };
+
+    function getActiveLayersSummary() {
+      const layers = [];
+      if (typeof currentHeatmapLayer !== 'undefined' && currentHeatmapLayer && currentHeatmapLayer !== 'none') {
+        const ptsCount = (typeof window.ACTIVE_REAL_BQ_POINTS !== 'undefined' && window.ACTIVE_REAL_BQ_POINTS) ? window.ACTIVE_REAL_BQ_POINTS.length : 0;
+        layers.push(`Heatmap (${currentHeatmapLayer}${ptsCount ? ' • ' + ptsCount.toLocaleString('es-AR') + ' pts' : ''})`);
+      }
+      if (typeof isRingsVisible !== 'undefined' && isRingsVisible) layers.push('Anillos');
+      if (typeof isGridVisible !== 'undefined' && isGridVisible) layers.push('Cuadrantes 32x32');
+      if (typeof selectedWarehouseIds !== 'undefined' && selectedWarehouseIds.size > 0) layers.push(`${selectedWarehouseIds.size} Tiendas`);
+      return layers.length > 0 ? layers.join(' + ') : 'Mapa Base';
+    }
 
     function startLiveFpsMeter() {
       function tick(now) {
         liveFpsState.frameCount++;
         const elapsed = now - liveFpsState.lastTickTime;
-        if (elapsed >= 350) { // Actualizar cada 350ms para respuesta fluida e instantánea
+        if (elapsed >= 300) { // Actualizar cada 300ms para captura instantánea de caídas
           const currentFps = Math.min(60, Math.round((liveFpsState.frameCount * 1000) / elapsed));
           liveFpsState.fps = currentFps;
           liveFpsState.frameCount = 0;
           liveFpsState.lastTickTime = now;
 
-          if (currentFps < liveFpsState.min && currentFps > 5) liveFpsState.min = currentFps;
+          if (currentFps < liveFpsState.min && currentFps >= 1) liveFpsState.min = currentFps;
           if (currentFps > liveFpsState.max) liveFpsState.max = currentFps;
 
           liveFpsState.history.push(currentFps);
-          if (liveFpsState.history.length > 25) liveFpsState.history.shift();
+          if (liveFpsState.history.length > 30) liveFpsState.history.shift();
 
           const sum = liveFpsState.history.reduce((a, b) => a + b, 0);
           liveFpsState.avg = Math.round(sum / liveFpsState.history.length);
 
-          // Si hay caída brusca de frames (< 30 FPS) durante interacción, registrar evento
-          if (currentFps < 30 && (now - liveFpsState.lastDropLogTime > 4000)) {
-            liveFpsState.lastDropLogTime = now;
-            if (typeof window.logPerfEvent === 'function') {
-              window.logPerfEvent('SYSTEM', 'FrameDropWarning', currentFps, `Caída a ${currentFps} FPS (Jank detectado en interacción)`);
+          const curZ = (typeof map !== 'undefined' && map && map.getZoom) ? map.getZoom() : 13;
+          const activeLayers = getActiveLayersSummary();
+          const timeStr = new Date().toTimeString().split(' ')[0] + '.' + String(new Date().getMilliseconds()).padStart(3, '0');
+
+          // Registrar en la cronología de FPS para exportar
+          liveFpsState.timeline.push({
+            time: timeStr,
+            fps: currentFps,
+            zoom: curZ,
+            layers: activeLayers
+          });
+          if (liveFpsState.timeline.length > 60) liveFpsState.timeline.shift();
+
+          // Detección y log de caídas
+          if (currentFps < 30) {
+            liveFpsState.jankCount++;
+            if (currentFps <= 10) liveFpsState.severeJankCount++;
+
+            // Registrar evento si no se logueó en los últimos 2 seg
+            if (now - liveFpsState.lastDropLogTime > 2000) {
+              liveFpsState.lastDropLogTime = now;
+              const isCritical = currentFps <= 8;
+              if (typeof window.logPerfEvent === 'function') {
+                window.logPerfEvent(
+                  'SYSTEM',
+                  isCritical ? 'CRITICAL_FPS_DROP' : 'FrameDropWarning',
+                  currentFps,
+                  `Caída a ${currentFps} FPS | Zoom ${curZ}x | ${activeLayers}`,
+                  'SLOW'
+                );
+              }
             }
           }
 
@@ -211,20 +252,25 @@
       const badgeFps = document.getElementById('perf-kpi-fps-badge');
       const minFps = document.getElementById('perf-min-fps');
       const avgFps = document.getElementById('perf-avg-fps');
+      const dropCountEl = document.getElementById('perf-drop-count');
       const pulseDot = document.getElementById('perf-fps-pulse-dot');
       const liveFpsEl = document.getElementById('perf-kpi-live-fps');
 
       const fps = liveFpsState.fps;
-      let col = '#10b981'; // 50+ FPS verde fluido
-      let bgCol = 'rgba(16,185,129,0.14)';
+      let col = '#059669'; // 50+ FPS verde fluido
+      let bgCol = 'rgba(16,185,129,0.12)';
       let statusText = 'Fluido';
 
-      if (fps < 30) {
-        col = '#ef4444'; // < 30 FPS rojo (caída)
-        bgCol = 'rgba(239,68,68,0.18)';
-        statusText = 'Caída';
+      if (fps < 15) {
+        col = '#dc2626'; // < 15 FPS rojo crítico (ej. caída a 5)
+        bgCol = 'rgba(239,68,68,0.2)';
+        statusText = 'Caída Crítica';
+      } else if (fps < 30) {
+        col = '#ea580c'; // 15-29 FPS naranja (caída)
+        bgCol = 'rgba(234,88,12,0.18)';
+        statusText = 'Jank / Lento';
       } else if (fps < 50) {
-        col = '#f59e0b'; // 30-49 FPS ámbar
+        col = '#d97706'; // 30-49 FPS ámbar
         bgCol = 'rgba(245,158,11,0.18)';
         statusText = 'Moderado';
       }
@@ -237,8 +283,15 @@
         badgeFps.style.background = bgCol;
       }
       if (pulseDot) pulseDot.style.background = col;
-      if (minFps) minFps.textContent = `${liveFpsState.min}`;
+      if (minFps) {
+        minFps.textContent = `${liveFpsState.min}`;
+        if (liveFpsState.min <= 10) minFps.style.color = '#dc2626';
+      }
       if (avgFps) avgFps.textContent = `${liveFpsState.avg}`;
+      if (dropCountEl) {
+        dropCountEl.textContent = `${liveFpsState.jankCount}`;
+        if (liveFpsState.jankCount > 0) dropCountEl.style.color = '#dc2626';
+      }
     }
 
     if (typeof requestAnimationFrame !== 'undefined') {
@@ -504,16 +557,33 @@
     }
 
     window.copyPerformanceLogs = function() {
-      if (window.PERF_LOGS.length === 0) {
+      if (window.PERF_LOGS.length === 0 && (!liveFpsState.timeline || liveFpsState.timeline.length === 0)) {
         showToast('No hay logs para copiar', 'warning');
         return;
       }
+
+      const fpsSection = [
+        `=== TELEMETRÍA DE FPS Y FLUIDEZ EN VIVO ===`,
+        `FPS Actual: ${liveFpsState.fps} FPS`,
+        `FPS Mínimo Registrado: ${liveFpsState.min} FPS ${liveFpsState.min <= 10 ? '(CAÍDA CRÍTICA REGISTRADA)' : ''}`,
+        `FPS Promedio: ${liveFpsState.avg} FPS`,
+        `FPS Máximo: ${liveFpsState.max} FPS`,
+        `Caídas Detectadas (<30 FPS): ${liveFpsState.jankCount} veces`,
+        `Caídas Críticas (≤10 FPS): ${liveFpsState.severeJankCount} veces`,
+        `Capas Activas en Momento de Copia: ${getActiveLayersSummary()}`,
+        `\n--- Historial Reciente de Muestras de FPS (cada 300ms al moverte) ---`,
+        (liveFpsState.timeline && liveFpsState.timeline.length > 0)
+          ? liveFpsState.timeline.map(t => `[${t.time}] ${t.fps} FPS ${t.fps <= 8 ? '<-- [CAÍDA CRÍTICA]' : ''} | Zoom: ${t.zoom}x | Capas: ${t.layers}`).join('\n')
+          : 'Sin muestras registradas aún.',
+        `\n=== DETALLE CRONOLÓGICO DE EVENTOS Y BENCHMARKS ===`
+      ].join('\n');
+
       const lines = window.PERF_LOGS.map(l => 
         `[${l.timestamp}] [${l.category}] ${l.operation} | ${l.durationMs.toFixed(1)}ms | ${l.details} | ${l.status}`
       );
-      const text = `=== MAPSTER PERFORMANCE AUDIT REPORT ===\nGenerado: ${new Date().toLocaleString()}\nTotal Eventos: ${window.PERF_LOGS.length}\n\n` + lines.join('\n');
+      const text = `=== MAPSTER PERFORMANCE AUDIT REPORT ===\nGenerado: ${new Date().toLocaleString()}\nTotal Eventos: ${window.PERF_LOGS.length}\n\n${fpsSection}\n` + lines.join('\n');
       navigator.clipboard.writeText(text).then(() => {
-        showToast('Logs de rendimiento copiados al portapapeles', 'success');
+        showToast('Reporte completo de FPS y benchmarks copiado al portapapeles', 'success');
       });
     };
 

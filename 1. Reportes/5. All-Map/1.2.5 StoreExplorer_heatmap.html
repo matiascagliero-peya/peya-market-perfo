@@ -1788,6 +1788,18 @@
           return;
         }
         if (this._rafId) cancelAnimationFrame(this._rafId);
+
+        // Throttling defensivo de alto rendimiento: evitar recalcular raster de 1.000.000 píxeles 60 veces por segundo al mover el mapa
+        const now = performance.now();
+        if (this._lastRenderTime && (now - this._lastRenderTime < 100)) {
+          if (this._debounceTimer) clearTimeout(this._debounceTimer);
+          this._debounceTimer = setTimeout(() => {
+            this._lastRenderTime = performance.now();
+            this._renderHeatmap();
+          }, 100);
+          return;
+        }
+        this._lastRenderTime = now;
         this._rafId = requestAnimationFrame(() => {
           this._renderHeatmap();
         });
