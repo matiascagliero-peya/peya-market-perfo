@@ -1074,15 +1074,15 @@
     }
 
     // ============================================================
-    // ESCALA DE INTERFAZ & ZOOM DINÁMICO (80% POR DEFECTO)
+    // ESCALA DE INTERFAZ & ZOOM DINÁMICO (90% POR DEFECTO)
     // ============================================================
     function initUiZoomScale() {
-      const saved = localStorage.getItem('allmap_ui_zoom') || '0.82';
+      const saved = localStorage.getItem('allmap_ui_zoom') || '0.90';
       applyUiZoomScale(saved, false);
     }
 
     function applyUiZoomScale(scale, notify = true) {
-      const val = parseFloat(scale) || 0.82;
+      const val = parseFloat(scale) || 0.90;
       document.body.style.zoom = val;
       localStorage.setItem('allmap_ui_zoom', String(val));
       const textVal = Math.round(val * 100) + '%';
@@ -1103,8 +1103,8 @@
     }
 
     function cycleUiZoomScale() {
-      const current = parseFloat(localStorage.getItem('allmap_ui_zoom') || '0.82');
-      let next = 0.82;
+      const current = parseFloat(localStorage.getItem('allmap_ui_zoom') || '0.90');
+      let next = 0.90;
       if (current <= 0.85) next = 0.90;
       else if (current <= 0.95) next = 1.0;
       else next = 0.82;

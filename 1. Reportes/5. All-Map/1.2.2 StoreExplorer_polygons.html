@@ -4136,7 +4136,8 @@
 
       boundaryAnimationTimer = setInterval(() => {
         if (boundaryCablePolylines.size === 0) return;
-        boundaryAnimOffset = (boundaryAnimOffset + 0.25) % 100;
+        // Velocidad suave y continua a la mitad (0.12% por tick)
+        boundaryAnimOffset = (boundaryAnimOffset + 0.12) % 100;
         const offsetStr = boundaryAnimOffset.toFixed(2) + '%';
 
         boundaryCablePolylines.forEach(list => {
