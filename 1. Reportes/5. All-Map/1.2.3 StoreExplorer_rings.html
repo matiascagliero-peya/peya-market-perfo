@@ -857,6 +857,8 @@
           }
         });
         startBoundaryCableAnimation();
+      } else if (typeof clearBoundaryCablePolylines === 'function') {
+        clearBoundaryCablePolylines();
       }
 
       const selectedStores = allWarehouses.filter(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));

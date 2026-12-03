@@ -3817,7 +3817,9 @@
           activePartner: activePartnerObj,
           coverageAreaKm2: activeAreaKm2
         });
-        createBoundaryCableForWarehouse(pId, coords, (colorDef && colorDef.stroke) ? colorDef.stroke : '#ea044e', (subPolygons && subPolygons.length > 0) ? subPolygons : mainPolygon);
+        if (isBoundaryCableEnabled) {
+          createBoundaryCableForWarehouse(pId, coords, (colorDef && colorDef.stroke) ? colorDef.stroke : '#ea044e', (subPolygons && subPolygons.length > 0) ? subPolygons : mainPolygon);
+        }
       }
     }
 
@@ -3972,7 +3974,7 @@
     }
 
     function createBoundaryCableForWarehouse(whId, coords, shapeColor = '#ea044e', polygon = null) {
-      if (!map) return;
+      if (!map || !isBoundaryCableEnabled) return;
       const normId = String(whId).trim();
 
       removeBoundaryCableForWarehouse(normId);
