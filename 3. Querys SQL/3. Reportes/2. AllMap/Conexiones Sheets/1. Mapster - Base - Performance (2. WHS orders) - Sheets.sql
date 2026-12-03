@@ -5,15 +5,18 @@ DECLARE query_name STRING DEFAULT '1. Mapster - Base - Performance (WHS data)';
 --
 -- Objetivo:
 --   Obtener el catálogo maestro de almacenes y partners con granularidad
---   a nivel de 1 FILA POR PARTNER de manera ultra liviana (~5 GB vs 350 GB originales).
+--   a nivel de 1 FILA POR PARTNER de manera ultra liviana.
+--   Filtrado estrictamente a los 13 países oficiales de PedidosYa en LATAM.
 --   Cada fila contiene los datos del almacén, el partner específico,
---   sus órdenes del mes, el polígono real oficial de ESE partner,
+--   sus órdenes del mes, el polígono real oficial de ESE partner
+--   (priorizando Fulfillment DWH con respaldo de qc_coverage_partner_shapes),
 --   y el flag `same_shape_as_main` que detecta si comparte silueta con el principal.
 --
 -- Grano: 1 fila por (month_date, warehouse_id, partner_id).
 -- Ventana temporal: Últimos 4 meses rodantes.
--- Optimización: Usa `qc_coverage_partner_shapes` y `dim_partner` acotado, evitando
--- scans masivos de 290 GB de tablas históricas no particionadas.
+-- Países incluidos: Argentina, Bolivia, Chile, Rep. Dominicana, Ecuador,
+--                   El Salvador, Guatemala, Honduras, Nicaragua, Panamá,
+--                   Paraguay, Perú, Uruguay.
 -- ==============================================================================
 
 DECLARE start_month DATE DEFAULT DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 3 MONTH), MONTH);
@@ -27,7 +30,7 @@ months_range AS (
   FROM UNNEST(GENERATE_DATE_ARRAY(start_month, end_month, INTERVAL 1 MONTH)) AS month_date
 ),
 
--- 2. Almacenes físicos y todos sus partners asociados en dim_partner
+-- 2. Almacenes físicos y todos sus partners asociados en dim_partner (Filtrado estricto a los 13 países de PedidosYa)
 warehouse_partners_raw AS (
   SELECT DISTINCT
     CAST(dp.warehouse_id AS STRING)        AS warehouse_id,
@@ -50,6 +53,21 @@ warehouse_partners_raw AS (
     AND dp.warehouse_id IS NOT NULL
     AND dp.address.latitude IS NOT NULL
     AND dp.address.longitude IS NOT NULL
+    AND LOWER(dp.country.country_code) IN (
+      'ar', -- Argentina
+      'bo', -- Bolivia
+      'cl', -- Chile
+      'do', -- República Dominicana
+      'ec', -- Ecuador
+      'sv', -- El Salvador
+      'gt', -- Guatemala
+      'hn', -- Honduras
+      'ni', -- Nicaragua
+      'pa', -- Panamá
+      'py', -- Paraguay
+      'pe', -- Perú
+      'uy'  -- Uruguay
+    )
 ),
 
 -- 3. Órdenes mensuales por Partner y Warehouse (fact_orders acotado a 4 meses)
@@ -85,9 +103,11 @@ fulfillment_shapes AS (
     ON  da.id = s.id
     AND da.shape_hash = s.shape_hash
     AND s.created_date >= '2025-01-01'
+    AND LOWER(s.country_code) IN ('ar','bo','cl','do','ec','sv','gt','hn','ni','pa','py','pe','uy')
   WHERE vda.is_active = true
     AND h.active_to IS NULL
     AND da.is_deleted = false
+    AND LOWER(da.country_code) IN ('ar','bo','cl','do','ec','sv','gt','hn','ni','pa','py','pe','uy')
     AND vda.vendor_code IN (SELECT DISTINCT partner_id FROM warehouse_partners_raw)
   QUALIFY ROW_NUMBER() OVER (
     PARTITION BY vda.vendor_code
