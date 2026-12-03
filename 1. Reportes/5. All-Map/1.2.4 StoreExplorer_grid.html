@@ -218,7 +218,7 @@
       const lbl = document.getElementById('grid-metric-label');
       if (lbl) {
         lbl.textContent = (currentGridMetric === 'dmart_maus') ? 'Dmart MAUs' : 'Peya MAUs';
-        lbl.style.color = (currentGridMetric === 'dmart_maus') ? '#ea044e' : '#0284c7';
+        lbl.style.color = '#0284c7';
       }
       drawGridOnMap();
       showToast(currentGridMetric === 'dmart_maus' ? 'Cuadrantes: Dmart MAUs (Compradores Darkstore)' : 'Cuadrantes: Peya MAUs (Usuarios Plataforma)', 'info');
@@ -727,41 +727,40 @@
 
             const cellVal = (currentGridMetric === 'dmart_maus') ? dmartUsers : platformUsers;
 
-            // Colorimetría de Cuadrantes adaptada dinámicamente a la métrica seleccionada
-            // Estado neutro/sin datos: NUNCA rojo (usa cian neutro o índigo suave)
-            let strokeCol = (currentGridMetric === 'dmart_maus') ? '#6366f1' : '#06b6d4';
+            // Colorimetría de Cuadrantes 100% UNIFICADA para todas las escalas y métricas
+            let strokeCol = '#06b6d4';
             let fillCol = strokeCol;
             let baseFillOpacity = 0.10;
 
             if (hasUserData) {
               const ratio = maxMetricUsers > 0 ? (cellVal / maxMetricUsers) : 0;
               if (cellVal === 0) {
-                // Celdas sin ningún comprador / usuario en el mes
+                // Celdas sin ningún usuario en el mes (Gris Pizarra)
                 strokeCol = '#94a3b8';
                 fillCol = '#94a3b8';
                 baseFillOpacity = 0.08;
               } else if (ratio < 0.20) {
-                // Demanda Baja (<20% del máx): Azul / Índigo frío
-                strokeCol = (currentGridMetric === 'dmart_maus') ? '#6366f1' : '#0284c7';
+                // Rango 1 (<20% del máx): Azul Eléctrico
+                strokeCol = '#0284c7';
                 fillCol = strokeCol;
                 baseFillOpacity = 0.20;
               } else if (ratio < 0.45) {
-                // Demanda Media-Baja (20% - 45%): Verde Esmeralda
+                // Rango 2 (20% - 45%): Verde Esmeralda
                 strokeCol = '#10b981';
                 fillCol = strokeCol;
                 baseFillOpacity = 0.32;
               } else if (ratio < 0.70) {
-                // Demanda Media-Alta (45% - 70%): Ámbar Dorado / Amarillo cálido
+                // Rango 3 (45% - 70%): Ámbar Dorado / Amarillo cálido
                 strokeCol = '#f59e0b';
                 fillCol = strokeCol;
                 baseFillOpacity = 0.44;
               } else if (ratio < 0.88) {
-                // Demanda Fuerte (70% - 88%): Naranja Vivo
+                // Rango 4 (70% - 88%): Naranja Vivo
                 strokeCol = '#f97316';
                 fillCol = strokeCol;
                 baseFillOpacity = 0.54;
               } else {
-                // Epicentro Máximo (Top 12%): Rojo PeYa corporativo
+                // Rango 5 (Top 12% Máximo): Rojo PeYa corporativo
                 strokeCol = '#ea044e';
                 fillCol = strokeCol;
                 baseFillOpacity = 0.68;
