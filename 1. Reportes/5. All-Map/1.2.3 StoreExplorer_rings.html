@@ -862,12 +862,17 @@
       // NO mover la vista del mapa cuando skipCenter sea true o cuando el usuario esté usando autofiltrado por viewport
       if (!skipCenter && !isViewportFilterActive && !bounds.isEmpty()) {
         if (selectedStores.length === 1) {
-          const singlePos = getWarehousePosition(selectedStores[0]);
-          if (singlePos) {
-            map.setCenter(singlePos);
-            map.setZoom(14); // Nivel 5 por defecto (14x)
+          const sBounds = (typeof getWarehouseShapeBounds === 'function') ? getWarehouseShapeBounds(selectedStores[0]) : null;
+          if (sBounds && !sBounds.isEmpty()) {
+            map.fitBounds(sBounds, 55);
           } else {
-            map.fitBounds(bounds, 65);
+            const singlePos = getWarehousePosition(selectedStores[0]);
+            if (singlePos) {
+              map.setCenter(singlePos);
+              map.setZoom(14); // Nivel 5 por defecto (14x)
+            } else {
+              map.fitBounds(bounds, 65);
+            }
           }
         } else {
           // Ajustar encuadre para ver TODAS las tiendas en la misma pantalla con margen

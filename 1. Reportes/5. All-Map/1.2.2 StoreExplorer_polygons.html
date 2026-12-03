@@ -4096,5 +4096,57 @@
       return { lat: lat, lng: lng };
     }
 
+    // Calcula el encuadre envolvente (LatLngBounds) abarcando la totalidad del shape unificado de la tienda
+    function getWarehouseShapeBounds(w) {
+      if (!w || typeof google === 'undefined' || !google.maps || !google.maps.LatLngBounds) return null;
+      const bounds = new google.maps.LatLngBounds();
+      const whId = String(w.warehouse_id).trim();
+
+      // 1. Abarcar todos los vértices del polígono activo y subpolígonos (multi-shape de Chorrera, etc.)
+      const entry = activePolygonsMap.get(whId);
+      if (entry) {
+        if (entry.polygon && typeof entry.polygon.getPath === 'function') {
+          entry.polygon.getPath().forEach(latLng => bounds.extend(latLng));
+        }
+        if (entry.coords && Array.isArray(entry.coords)) {
+          const pushCoords = (arr) => {
+            arr.forEach(item => {
+              if (Array.isArray(item)) pushCoords(item);
+              else if (item && item.lat !== undefined && item.lng !== undefined) {
+                bounds.extend(new google.maps.LatLng(Number(item.lat), Number(item.lng)));
+              }
+            });
+          };
+          pushCoords(entry.coords);
+        }
+        if (entry.subPolygons && Array.isArray(entry.subPolygons)) {
+          entry.subPolygons.forEach(sp => {
+            if (sp && typeof sp.getPath === 'function') sp.getPath().forEach(latLng => bounds.extend(latLng));
+          });
+        }
+      }
+
+      // 2. Abarcar GeoJSON en caché
+      if (bounds.isEmpty()) {
+        const curM = (typeof getCurrentActiveMonth === 'function') ? getCurrentActiveMonth() : '2026-10-01';
+        const pData = CLIENT_MEMORY_CACHE.polygons.get(`${whId}__${curM}`);
+        if (pData && (pData.geojson || pData.whs_unified_geojson)) {
+          try {
+            const raw = pData.whs_unified_geojson || pData.geojson;
+            const polyCoords = extractPolygonCoordinates(raw);
+            if (polyCoords && polyCoords.length > 0) {
+              polyCoords.forEach(pt => bounds.extend(new google.maps.LatLng(Number(pt.lat), Number(pt.lng))));
+            }
+          } catch(e) {}
+        }
+      }
+
+      // 3. Incluir pin físico del almacén
+      const pos = getWarehousePosition(w);
+      if (pos) bounds.extend(new google.maps.LatLng(pos.lat, pos.lng));
+
+      return bounds;
+    }
+
     // ============================================================
 </script>

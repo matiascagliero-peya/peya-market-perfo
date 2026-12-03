@@ -1252,27 +1252,26 @@
     }
 
     function centerMapOnSelected() {
-      if (!map || typeof map.panTo !== 'function' || selectedWarehouseIds.size === 0) return;
+      if (!map || selectedWarehouseIds.size === 0) return;
       const selectedStores = allWarehouses.filter(w => selectedWarehouseIds.has(String(w.warehouse_id).trim()));
       if (selectedStores.length === 0) return;
 
-      if (selectedStores.length === 1) {
-        const pos = getWarehousePosition(selectedStores[0]);
-        if (pos) {
-          map.panTo(pos);
-          if (typeof map.setZoom === 'function') map.setZoom(14); // Nivel 5 por defecto (14x)
-        }
-        return;
-      }
-
       if (typeof google === 'undefined' || !google.maps || !google.maps.LatLngBounds) return;
       const bounds = new google.maps.LatLngBounds();
+
       selectedStores.forEach(w => {
-        const pos = getWarehousePosition(w);
-        if (pos) bounds.extend(pos);
+        const sBounds = (typeof getWarehouseShapeBounds === 'function') ? getWarehouseShapeBounds(w) : null;
+        if (sBounds && !sBounds.isEmpty()) {
+          bounds.union(sBounds);
+        } else {
+          const pos = getWarehousePosition(w);
+          if (pos) bounds.extend(pos);
+        }
       });
+
       if (!bounds.isEmpty() && typeof map.fitBounds === 'function') {
-        map.fitBounds(bounds, 65);
+        const padding = selectedStores.length === 1 ? 55 : 65;
+        map.fitBounds(bounds, padding);
       }
     }
 
