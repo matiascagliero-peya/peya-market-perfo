@@ -1407,6 +1407,39 @@ function addBytesToMonthlyCache(bytes) {
 }
 
 /**
+ * Construye la cabecera SQL con metadatos de auditoría y DECLARE query_name dinámico.
+ * Especifica con exactitud:
+ * 1. Lo que se corre (Operación / Reporte)
+ * 2. La zona (Local, Ciudad, País o Encuadre)
+ * 3. El usuario ejecutor (Email de sesión de Google)
+ */
+function buildMapsterQueryHeader(operation, zone, customUser) {
+  let user = customUser;
+  if (!user && typeof Session !== 'undefined' && Session.getActiveUser) {
+    try {
+      user = Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail();
+    } catch(e) {}
+  }
+  if (!user || String(user).trim() === '') {
+    user = 'matias.cagliero@pedidosya.com';
+  }
+  const dateStr = Utilities.formatDate(new Date(), 'America/Argentina/Buenos_Aires', 'yyyy-MM-dd HH:mm:ss');
+  const cleanOp = String(operation || 'Reporte Mapster').trim();
+  const cleanZone = String(zone || 'LATAM General').trim();
+  const headerName = `Mapster | Operacion: ${cleanOp} | Zona: ${cleanZone} | Usuario: ${user} | Fecha: ${dateStr}`;
+
+  return `DECLARE query_name STRING DEFAULT '${headerName.replace(/'/g, "\\'")}';
+/* ==============================================================================
+   MAPSTER 2 — AUDITORÍA Y TRAZABILIDAD BIGQUERY
+   Operación: ${cleanOp}
+   Zona / Local: ${cleanZone}
+   Usuario ejecutor: ${user}
+   Fecha y hora: ${dateStr}
+   ============================================================================== */
+`;
+}
+
+/**
  * Realiza un Dry Run gratuito en BigQuery para estimar con exactitud los bytes a escanear
  */
 function estimateGridUsersBytes(params) {
@@ -1416,6 +1449,7 @@ function estimateGridUsersBytes(params) {
   const normMonth = normalizeDateStr(params.month_date) || '2026-09-01';
   const countryId = params.country_id ? parseInt(params.country_id, 10) : null;
   const countryCode = params.country_code ? String(params.country_code).trim().toLowerCase() : null;
+  const zoneLabel = params.warehouse_name || params.warehouse_id || (countryCode ? countryCode.toUpperCase() : 'Vista Actual');
 
   const unionLines = params.cells.map(c => {
     return `SELECT '${c.id}' AS cell_id, ${Number(c.minLat).toFixed(6)} AS min_lat, ${Number(c.maxLat).toFixed(6)} AS max_lat, ${Number(c.minLng).toFixed(6)} AS min_lng, ${Number(c.maxLng).toFixed(6)} AS max_lng`;
@@ -1428,7 +1462,10 @@ function estimateGridUsersBytes(params) {
     countryFilter = `AND LOWER(cl.country_code) = '${countryCode}'`;
   }
 
+  const qHeader = buildMapsterQueryHeader('Dry Run Estimación Cuadrantes BQ', zoneLabel);
+
   const sql = `
+    ${qHeader}
     WITH grid_cells AS (
       ${unionLines}
     )
@@ -1630,9 +1667,13 @@ function calculateUsersInGridCells(params) {
     countryFilter = `AND LOWER(cl.country_code) = '${countryCode}'`;
   }
 
-  const sql = `
-    DECLARE query_name STRING DEFAULT 'Mapster 2 - Usuarios en Recuadros';
+  const zoneLabel = params.warehouse_names ? (Array.isArray(params.warehouse_names) ? params.warehouse_names.join(', ') : params.warehouse_names) : (params.warehouse_name || params.warehouse_id || 'Cuadrantes');
+  const userEmail = (typeof Session !== 'undefined' && Session.getActiveUser) ? (Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail()) : '';
+  const gridDiv = params.grid_divisions || 32;
+  const qHeader = buildMapsterQueryHeader(`Cálculo Cuadrantes BQ (${gridDiv}x${gridDiv})`, zoneLabel, userEmail);
 
+  const sql = `
+    ${qHeader}
     WITH grid_cells AS (
       ${unionLines}
     ),
@@ -1818,9 +1859,12 @@ function fetchRealHeatmapPoints(params) {
     countryFilter = `AND (LOWER(cl.country_code) = '${countryCode}' OR (ST_Y(cl.customer_geogpoint) BETWEEN ${minLat} AND ${maxLat} AND ST_X(cl.customer_geogpoint) BETWEEN ${minLng} AND ${maxLng}))`;
   }
 
-  const sql = `
-    DECLARE query_name STRING DEFAULT 'All-Map - Heatmap Puntos Reales Viewport';
+  const zoneLabel = params.zone_label || (countryCode ? countryCode.toUpperCase() : `Lat [${minLat.toFixed(2)}, ${maxLat.toFixed(2)}], Lng [${minLng.toFixed(2)}, ${maxLng.toFixed(2)}]`);
+  const userEmail = (typeof Session !== 'undefined' && Session.getActiveUser) ? (Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail()) : '';
+  const qHeader = buildMapsterQueryHeader(`Censo Real Heatmap Domicilios GPS (${normMonth})`, zoneLabel, userEmail);
 
+  const sql = `
+    ${qHeader}
     WITH dmart_orders AS (
       SELECT
         CAST(fo.customer_id AS STRING) AS customer_id,
@@ -1945,10 +1989,12 @@ function calculateUsersInCustomPolygon(params) {
   }
 
   const cleanGeojson = typeof params.geojson === 'string' ? params.geojson : JSON.stringify(params.geojson);
+  const zoneLabel = params.zone_label || 'Polígono Libre Personalizado';
+  const userEmail = (typeof Session !== 'undefined' && Session.getActiveUser) ? (Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail()) : '';
+  const qHeader = buildMapsterQueryHeader(`Cálculo de Polígono / Zona Personalizada (${normMonth})`, zoneLabel, userEmail);
 
   const sql = `
-    DECLARE query_name STRING DEFAULT 'Mapster 2 - Usuarios en Zona Personalizada';
-
+    ${qHeader}
     WITH dmart_users AS (
       SELECT
         CAST(fo.customer_id AS STRING) AS customer_id,
@@ -2452,10 +2498,13 @@ function getMultipleStoreRingsData(warehouseIds, monthDate) {
     const namesFilter = whNames.map(n => `'${n.replace(/'/g, "\\'")}'`).join(',');
     const idsFilter = Array.from(targetIds).map(id => `'${id.replace(/'/g, "\\'")}'`).join(',');
 
+    const zoneLabel = whNames && whNames.length > 0 ? whNames.join(', ') : 'Locales Seleccionados';
+    const userEmail = (typeof Session !== 'undefined' && Session.getActiveUser) ? (Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail()) : '';
+    const qHeader = buildMapsterQueryHeader(`Cálculo Anillos Nativos BQ (${normMonth})`, zoneLabel, userEmail);
+
     // LÓGICA OFICIAL NATIVA: Calculada directamente desde las fuentes primarias de Delivery Hero / PedidosYa
     const sql = `
-      DECLARE query_name STRING DEFAULT 'Mapster 2 - Rings Native Pipeline';
-
+      ${qHeader}
       WITH store_shapes_historical AS (
         SELECT
           dl.warehouse_id,

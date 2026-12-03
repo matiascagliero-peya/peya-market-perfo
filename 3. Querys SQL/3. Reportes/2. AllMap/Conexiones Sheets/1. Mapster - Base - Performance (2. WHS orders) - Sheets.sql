@@ -1,7 +1,11 @@
-DECLARE query_name STRING DEFAULT '1. Mapster - Base - Performance (2. WHS orders)';
+DECLARE query_name STRING DEFAULT 'Mapster | Operacion: 2. WHS orders (Performance 360 - 52 Columnas y Covered MAUs con DH) | Zona: 13 Paises Oficiales LATAM | Usuario: matias.cagliero@pedidosya.com';
 
 -- ==============================================================================
--- TABLA EN SHEETS 2: 2. WHS orders — PERFORMANCE 360° (52 COLUMNAS)
+-- MAPSTER 2 — TABLA EN SHEETS 2: 2. WHS orders — PERFORMANCE 360° (52 COLUMNAS)
+-- Operación: Consolidado transaccional, operativo, logístico y Covered MAUs
+-- Zona: 13 Países Oficiales de PedidosYa en LATAM
+-- Usuario: matias.cagliero@pedidosya.com
+-- ==============================================================================
 --
 -- INDEPENDENCIA TOTAL:
 --   Esta consulta NO depende de `dmart_metrics_by_whs_daily`.

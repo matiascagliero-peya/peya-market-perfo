@@ -1,7 +1,11 @@
-DECLARE query_name STRING DEFAULT '1. Mapster - Base - Performance (3. Rings Data)';
+DECLARE query_name STRING DEFAULT 'Mapster | Operacion: 3. Rings Data (Anillos Concentricos y 4 Cuadrantes de Cobertura) | Zona: 13 Paises Oficiales LATAM | Usuario: matias.cagliero@pedidosya.com';
 
 -- ==============================================================================
--- TABLA EN SHEETS 3: ANILLOS Y 4 CUADRANTES (Rings Data)
+-- MAPSTER 2 — TABLA EN SHEETS 3: 3. Rings Data
+-- Operación: Anillos concéntricos (1 a 8 km) y 4 cuadrantes cardinales
+-- Zona: 13 Países Oficiales de PedidosYa en LATAM
+-- Usuario: matias.cagliero@pedidosya.com
+-- ==============================================================================
 -- Ubicación: PeYa Market/3. Querys SQL/3. Reportes/AllMap/Conexiones Sheets/
 --
 -- Objetivo:

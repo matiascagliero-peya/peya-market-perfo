@@ -1,7 +1,11 @@
-DECLARE query_name STRING DEFAULT '1. Mapster - Base - Performance (1. WHS data)';
+DECLARE query_name STRING DEFAULT 'Mapster | Operacion: 1. WHS data (Catalogo de Tiendas y Shapes con Fulfillment DWH) | Zona: 13 Paises Oficiales LATAM | Usuario: matias.cagliero@pedidosya.com';
 
 -- ==============================================================================
--- TABLA EN SHEETS 1: 1. WHS data — CATÁLOGO DE LOCALES, PARTNERS Y SHAPES (OPTIMIZADA)
+-- MAPSTER 2 — TABLA EN SHEETS 1: 1. WHS data
+-- Operación: Catálogo maestro de locales, partners y shapes operacionales
+-- Zona: 13 Países Oficiales de PedidosYa en LATAM
+-- Usuario: matias.cagliero@pedidosya.com
+-- ==============================================================================
 --
 -- Objetivo:
 --   Obtener el catálogo maestro de almacenes y partners con granularidad
