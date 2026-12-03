@@ -68,8 +68,35 @@ partner_monthly_orders AS (
   GROUP BY 1, 2, 3
 ),
 
--- 4. Polígonos oficiales por Partner y Mes (qc_coverage_partner_shapes)
-partner_shapes AS (
+-- 4.A. Shapes operacionales de máxima precisión desde Fulfillment DWH (Fuente primaria de logística y dispatch)
+fulfillment_shapes AS (
+  SELECT
+    vda.vendor_code AS partner_id,
+    vda.vertical_type AS hurrier_vertical_type,
+    s.shape AS partner_shape,
+    ST_ASGEOJSON(s.shape) AS shape_geojson,
+    ROUND(ST_AREA(s.shape) / 1000000.0, 2) AS coverage_area_km2,
+    ROUND(ST_Y(ST_CENTROID(s.shape)), 6) AS centroid_lat,
+    ROUND(ST_X(ST_CENTROID(s.shape)), 6) AS centroid_lng
+  FROM `fulfillment-dwh-production.curated_data_shared.vendors_delivery_areas` vda
+  LEFT JOIN UNNEST(vda.delivery_areas) da
+  LEFT JOIN UNNEST(da.history) h
+  INNER JOIN `fulfillment-dwh-production.curated_data_shared.vendor_delivery_area_shapes` s
+    ON  da.id = s.id
+    AND da.shape_hash = s.shape_hash
+    AND s.created_date >= '2025-01-01'
+  WHERE vda.is_active = true
+    AND h.active_to IS NULL
+    AND da.is_deleted = false
+    AND vda.vendor_code IN (SELECT DISTINCT partner_id FROM warehouse_partners_raw)
+  QUALIFY ROW_NUMBER() OVER (
+    PARTITION BY vda.vendor_code
+    ORDER BY h.active_from DESC, s.created_date DESC
+  ) = 1
+),
+
+-- 4.B. Polígonos de respaldo mensual histórico desde qc_coverage_partner_shapes
+qc_partner_shapes AS (
   SELECT
     ps.month_date,
     CAST(ps.partner_id AS STRING)                       AS partner_id,
@@ -86,7 +113,7 @@ partner_shapes AS (
     AND ps.partner_id IN (SELECT DISTINCT CAST(partner_id AS INT64) FROM warehouse_partners_raw)
 ),
 
--- 5. Ranking de partners y consolidación
+-- 5. Ranking de partners y consolidación con prioridad Fulfillment DWH
 warehouse_partners_ranked AS (
   SELECT
     mr.month_date,
@@ -95,7 +122,7 @@ warehouse_partners_ranked AS (
     wp.partner_id,
     wp.partner_name,
     wp.business_type,
-    COALESCE(ps.hurrier_vertical_type, wp.business_type) AS hurrier_vertical_type,
+    COALESCE(fs.hurrier_vertical_type, qs.hurrier_vertical_type, wp.business_type) AS hurrier_vertical_type,
     wp.country,
     wp.country_code,
     wp.country_id,
@@ -116,20 +143,22 @@ warehouse_partners_ranked AS (
     ) AS total_whs_monthly_orders,
     wp.is_store_active,
 
-    -- Shape individual
-    ps.shape_geojson,
-    ps.coverage_area_km2,
-    ps.centroid_lat,
-    ps.centroid_lng
+    -- Shape individual: Prioridad 1: Fulfillment DWH (Logística real), Prioridad 2: QC coverage
+    COALESCE(fs.shape_geojson, qs.shape_geojson) AS shape_geojson,
+    COALESCE(fs.coverage_area_km2, qs.coverage_area_km2) AS coverage_area_km2,
+    COALESCE(fs.centroid_lat, qs.centroid_lat) AS centroid_lat,
+    COALESCE(fs.centroid_lng, qs.centroid_lng) AS centroid_lng
   FROM warehouse_partners_raw wp
   CROSS JOIN months_range mr
   LEFT JOIN partner_monthly_orders pmo
     ON  wp.warehouse_id = pmo.warehouse_id
     AND wp.partner_id   = pmo.partner_id
     AND mr.month_date   = pmo.month_date
-  LEFT JOIN partner_shapes ps
-    ON  wp.partner_id = ps.partner_id
-    AND mr.month_date = ps.month_date
+  LEFT JOIN fulfillment_shapes fs
+    ON  wp.partner_id = fs.partner_id
+  LEFT JOIN qc_partner_shapes qs
+    ON  wp.partner_id = qs.partner_id
+    AND mr.month_date = qs.month_date
 )
 
 -- ==============================================================================
