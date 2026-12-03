@@ -727,8 +727,8 @@ function fetchWhsOrdersFromSheetsApi() {
       uf_orders_share_pct: parseCoordinate(getCol(row, 'uf_orders_share_pct')) || 0,
 
       // Bloque 2: Usuarios
-      peya_users: Number(getCol(row, 'peya_users', 'peya_maus', 'platform_maus')) || 0,
-      covered_maus: Number(getCol(row, 'covered_maus', 'covered_users', 'Covered_MAUs', 'covered_users_count')) || 0,
+      peya_users: Number(getCol(row, 'peya_users', 'peya_maus', 'platform_maus', 'platform_users', 'usuarios_pedidosya', 'platform_maus_coverage')) || 0,
+      covered_maus: Number(getCol(row, 'covered_maus', 'covered_users', 'Covered_MAUs', 'covered_users_count', 'customers_cubiertos', 'dmart_maus_cubiertos', 'platform_maus_coverage', 'usuarios_cubiertos', 'covered_customers')) || 0,
       dmart_users: Number(getCol(row, 'dmart_users', 'dmart_maus')) || 0,
       in_zone_orders: Number(getCol(row, 'in_zone_orders', 'orders_resident_users', 'orders_in_zone', 'orders_inside_coverage')) || 0,
       out_zone_orders: Number(getCol(row, 'out_zone_orders', 'orders_commuter_users', 'orders_out_zone', 'orders_outside_coverage')) || 0,
@@ -3773,5 +3773,35 @@ function fetchMapsterAnalytics() {
     };
   } catch (e) {
     return { error: e.message };
+  }
+}
+
+/**
+ * Guarda sugerencias, reportes de errores o ideas de usuarios en la hoja "Feedback"
+ */
+function saveUserFeedback(feedbackData) {
+  try {
+    const ss = SpreadsheetApp.openById(WHS_SPREADSHEET_ID);
+    let sheet = ss.getSheetByName('Feedback') || ss.getSheetByName('Sugerencias');
+    if (!sheet) {
+      sheet = ss.insertSheet('Feedback');
+      sheet.appendRow(['Timestamp', 'Tipo', 'Tienda / Zona', 'Mensaje', 'Email / Usuario', 'User Agent']);
+      sheet.getRange(1, 1, 1, 6).setFontWeight('bold').setBackground('#f1f5f9');
+    }
+    const userEmail = (Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || (feedbackData && feedbackData.userEmail) || 'Anónimo').toLowerCase().trim();
+    const timestamp = Utilities.formatDate(new Date(), 'America/Argentina/Buenos_Aires', 'yyyy-MM-dd HH:mm:ss');
+    sheet.appendRow([
+      timestamp,
+      (feedbackData && feedbackData.type) || 'General',
+      (feedbackData && (feedbackData.storeName || feedbackData.storeId)) || 'N/A',
+      (feedbackData && feedbackData.message) || '',
+      userEmail,
+      (feedbackData && feedbackData.userAgent) || ''
+    ]);
+    Logger.log('[saveUserFeedback] Nuevo feedback guardado: ' + JSON.stringify(feedbackData));
+    return { success: true, timestamp: timestamp };
+  } catch (err) {
+    Logger.log('[saveUserFeedback] Error guardando feedback: ' + err.toString());
+    return { success: false, error: err.toString() };
   }
 }

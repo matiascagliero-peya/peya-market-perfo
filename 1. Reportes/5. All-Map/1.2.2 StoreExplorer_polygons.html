@@ -126,8 +126,23 @@
       const dmartTotal = Number(w.dmart_users) || 0;
 
       // Total de usuarios de la app que viven dentro de la zona de cobertura (Platform Users en Zona)
-      // MANDATO ESTRICTO: NO INVENTAR DATOS (sin multiplicadores por km² ni aproximaciones ficticias)
-      const covResidents = Number(w.peya_users) || Number(w.covered_maus) || 0;
+      // MANDATO ESTRICTO: NO INVENTAR DATOS (recuperación inteligente desde 3. Rings Data de BigQuery si falta en la tabla principal)
+      let covResidents = Number(w.peya_users) || Number(w.covered_maus) || 0;
+
+      if (covResidents <= 0 && typeof allRingsData !== 'undefined' && Array.isArray(allRingsData)) {
+        const ringRows = allRingsData.filter(r => matchStore(r, w));
+        if (ringRows.length > 0) {
+          const totalFromRings = ringRows.reduce((acc, r) => Math.max(acc, Number(r.total_covered_maus_warehouse || 0)), 0);
+          if (totalFromRings > 0) {
+            covResidents = totalFromRings;
+          } else {
+            const inZoneRingsSum = ringRows
+              .filter(r => !r.anillo || (!r.anillo.includes('>7') && !r.anillo.includes('>8') && !r.anillo.includes('6-7') && !r.anillo.includes('6.5-8')))
+              .reduce((acc, r) => acc + Number(r.covered_maus || 0), 0);
+            if (inZoneRingsSum > 0) covResidents = inZoneRingsSum;
+          }
+        }
+      }
 
       let inZoneBuyers = Number(w.in_zone_users) || 0;
       if (inZoneBuyers <= 0 && dmartTotal > 0 && covResidents > 0 && w.penetration_pct) {

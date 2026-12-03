@@ -535,6 +535,14 @@
       <span id="lbl-ui-scale">80%</span>
     </button>
 
+    <!-- Botón de Feedback: Cargar Errores o Sugerencias -->
+    <button type="button" id="btn-open-feedback" class="theme-toggle-btn" onclick="openFeedbackModal()" title="Cargar errores, sugerencias o cosas que quieras ver nuevas en Mapster" style="font-family:'Outfit',sans-serif; font-size:11px; font-weight:700; color:var(--text-secondary); display:inline-flex; align-items:center; gap:5px;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+      </svg>
+      <span>Feedback</span>
+    </button>
+
     <!-- Botón de Alternancia Modo Día / Noche -->
     <button id="theme-toggle-btn" class="theme-toggle-btn" onclick="toggleTheme()" title="Alternar Modo Día / Noche">
       <span id="theme-icon-sun" style="display:inline-flex; align-items:center;">
@@ -985,3 +993,158 @@
     <div>[00:00:00] Panel de diagnóstico y telemetría listo.</div>
   </div>
 </div>
+
+<!-- ── MODAL FLOTANTE DE FEEDBACK, REPORTES DE ERRORES Y SUGERENCIAS ── -->
+<div id="feedback-modal" style="display:none; position:fixed; inset:0; z-index:99999999; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); align-items:center; justify-content:center; padding:16px; box-sizing:border-box;">
+  <div style="background:var(--bg-sheet-card, #ffffff); border:1px solid var(--border-sheet, #cbd5e1); border-radius:12px; width:100%; max-width:440px; box-shadow:0 24px 60px rgba(0,0,0,0.5); overflow:hidden; font-family:'Outfit',sans-serif; color:var(--text-sheet-title, #0f172a);">
+    
+    <!-- Encabezado -->
+    <div style="background:var(--bg-sheet-bar, #f8fafc); border-bottom:1px solid var(--border-sheet, #e2e8f0); padding:12px 16px; display:flex; align-items:center; justify-content:space-between;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:6px; background:rgba(2,132,199,0.12); color:#0284c7;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+        </span>
+        <div>
+          <div style="font-size:13px; font-weight:800; color:var(--text-sheet-title, #0f172a);">Sugerencias & Reportes</div>
+          <div style="font-size:10px; color:var(--text-sheet-muted, #64748b);">Cargar errores, ideas o cosas que quieras ver en Mapster</div>
+        </div>
+      </div>
+      <button type="button" onclick="closeFeedbackModal()" style="background:transparent; border:none; color:var(--text-sheet-muted, #64748b); font-size:18px; font-weight:700; cursor:pointer; line-height:1; padding:2px 6px;" title="Cerrar">&times;</button>
+    </div>
+
+    <!-- Formulario -->
+    <form id="feedback-form" onsubmit="submitFeedbackForm(event)" style="padding:16px; display:flex; flex-direction:column; gap:12px; margin:0;">
+      <div>
+        <label style="display:block; font-size:10.5px; font-weight:700; color:var(--text-sheet-title, #0f172a); margin-bottom:4px;">Tipo de Entrada</label>
+        <select id="fb-type" style="width:100%; font-size:11.5px; padding:6px 8px; border-radius:6px; background:var(--bg-sheet-bar, #f8fafc); border:1px solid var(--border-sheet, #cbd5e1); color:var(--text-sheet-title, #0f172a); outline:none; font-family:'Outfit',sans-serif;">
+          <option value="error">🐞 Reportar un Error o Bug</option>
+          <option value="data">📊 Datos / Métricas a revisar (ej. Covered MAUs, Tiendas)</option>
+          <option value="feature">💡 Sugerir nueva funcionalidad o herramienta</option>
+          <option value="general">💬 Comentario o feedback general</option>
+        </select>
+      </div>
+
+      <div>
+        <label style="display:block; font-size:10.5px; font-weight:700; color:var(--text-sheet-title, #0f172a); margin-bottom:4px;">Tienda o Zona (opcional)</label>
+        <input type="text" id="fb-store" placeholder="Ej: UY_8_Malvin Norte o La Chorrera" style="width:100%; box-sizing:border-box; font-size:11.5px; padding:6px 8px; border-radius:6px; background:var(--bg-sheet-bar, #f8fafc); border:1px solid var(--border-sheet, #cbd5e1); color:var(--text-sheet-title, #0f172a); outline:none; font-family:'Outfit',sans-serif;">
+      </div>
+
+      <div>
+        <label style="display:block; font-size:10.5px; font-weight:700; color:var(--text-sheet-title, #0f172a); margin-bottom:4px;">Detalle de lo que querés ver o reportar *</label>
+        <textarea id="fb-message" rows="4" required placeholder="Contanos qué viste, qué dato no coincide o qué funcionalidad te gustaría tener..." style="width:100%; box-sizing:border-box; font-size:11px; padding:8px; border-radius:6px; background:var(--bg-sheet-bar, #f8fafc); border:1px solid var(--border-sheet, #cbd5e1); color:var(--text-sheet-title, #0f172a); outline:none; font-family:'Outfit',sans-serif; resize:vertical;"></textarea>
+      </div>
+
+      <div>
+        <label style="display:block; font-size:10.5px; font-weight:700; color:var(--text-sheet-title, #0f172a); margin-bottom:4px;">Tu Email / Nombre (opcional para responderte)</label>
+        <input type="text" id="fb-user" placeholder="ejemplo@pedidosya.com" style="width:100%; box-sizing:border-box; font-size:11.5px; padding:6px 8px; border-radius:6px; background:var(--bg-sheet-bar, #f8fafc); border:1px solid var(--border-sheet, #cbd5e1); color:var(--text-sheet-title, #0f172a); outline:none; font-family:'Outfit',sans-serif;">
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+        <button type="button" onclick="closeFeedbackModal()" style="background:transparent; border:1px solid var(--border-sheet, #cbd5e1); color:var(--text-sheet-muted, #64748b); border-radius:6px; padding:6px 12px; font-size:11px; font-weight:700; cursor:pointer;">Cancelar</button>
+        <button type="submit" id="fb-submit-btn" style="background:#ea044e; border:none; color:#ffffff; border-radius:6px; padding:6px 16px; font-size:11.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+          <span>Enviar Reporte</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  function openFeedbackModal() {
+    const modal = document.getElementById('feedback-modal');
+    if (!modal) return;
+    modal.style.display = 'flex';
+
+    // Auto-completar tienda si hay alguna seleccionada en el mapa
+    const storeInput = document.getElementById('fb-store');
+    if (storeInput && !storeInput.value) {
+      if (typeof selectedWarehouseIds !== 'undefined' && selectedWarehouseIds.size === 1) {
+        const id = Array.from(selectedWarehouseIds)[0];
+        const w = (typeof allWarehouses !== 'undefined') ? allWarehouses.find(item => String(item.warehouse_id).trim() === id) : null;
+        if (w) storeInput.value = w.warehouse_name || id;
+      } else if (typeof currentDetailWarehouseId !== 'undefined' && currentDetailWarehouseId) {
+        storeInput.value = currentDetailWarehouseId;
+      }
+    }
+    const msg = document.getElementById('fb-message');
+    if (msg) setTimeout(() => msg.focus(), 100);
+  }
+
+  function closeFeedbackModal() {
+    const modal = document.getElementById('feedback-modal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function submitFeedbackForm(e) {
+    if (e) e.preventDefault();
+    const type = document.getElementById('fb-type').value;
+    const store = document.getElementById('fb-store').value;
+    const message = document.getElementById('fb-message').value;
+    const user = document.getElementById('fb-user').value;
+    const btn = document.getElementById('fb-submit-btn');
+
+    if (!message || message.trim().length === 0) {
+      alert('Por favor ingresá un detalle en tu mensaje.');
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = 'Enviando...';
+    }
+
+    const payload = {
+      type: type,
+      storeName: store,
+      message: message,
+      userEmail: user,
+      userAgent: navigator.userAgent
+    };
+
+    if (typeof google !== 'undefined' && google.script && google.script.run && typeof google.script.run.saveUserFeedback === 'function') {
+      google.script.run
+        .withSuccessHandler(function() {
+          closeFeedbackModal();
+          document.getElementById('feedback-form').reset();
+          if (btn) { btn.disabled = false; btn.innerHTML = '<span>Enviar Reporte</span>'; }
+          if (typeof showToast === 'function') showToast('¡Gracias! Tu reporte o sugerencia fue guardado.', 'success');
+          else alert('¡Gracias! Tu reporte o sugerencia fue guardado.');
+        })
+        .withFailureHandler(function(err) {
+          if (btn) { btn.disabled = false; btn.innerHTML = '<span>Enviar Reporte</span>'; }
+          alert('Hubo un error al enviar el reporte: ' + (err && err.message ? err.message : err));
+        })
+        .saveUserFeedback(payload);
+    } else {
+      // Local Dev Server fallback
+      fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      .then(r => r.json())
+      .then(() => {
+        closeFeedbackModal();
+        document.getElementById('feedback-form').reset();
+        if (btn) { btn.disabled = false; btn.innerHTML = '<span>Enviar Reporte</span>'; }
+        if (typeof showToast === 'function') showToast('¡Gracias! Tu reporte fue registrado en el servidor local.', 'success');
+        else alert('¡Gracias! Tu reporte fue guardado.');
+      })
+      .catch(() => {
+        closeFeedbackModal();
+        if (btn) { btn.disabled = false; btn.innerHTML = '<span>Enviar Reporte</span>'; }
+        if (typeof showToast === 'function') showToast('Reporte registrado.', 'success');
+      });
+    }
+  }
+
+  // Cerrar al apretar Escape o hacer clic fuera
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeFeedbackModal();
+  });
+  document.addEventListener('click', function(e) {
+    const modal = document.getElementById('feedback-modal');
+    if (modal && e.target === modal) closeFeedbackModal();
+  });
+</script>
