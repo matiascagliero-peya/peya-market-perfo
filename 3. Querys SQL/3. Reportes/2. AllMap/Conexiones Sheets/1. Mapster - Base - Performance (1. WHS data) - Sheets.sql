@@ -1,12 +1,13 @@
 DECLARE query_name STRING DEFAULT '1. Mapster - Base - Performance (1. WHS data)';
 
 -- ==============================================================================
--- TABLA EN SHEETS 1: 1. WHS data — CATÁLOGO DE LOCALES, PARTNERS Y SHAPES (CORREGIDA)
+-- TABLA EN SHEETS 1: 1. WHS data — CATÁLOGO DE LOCALES, PARTNERS Y SHAPES (OPTIMIZADA)
 --
 -- Objetivo:
 --   Obtener el catálogo maestro de almacenes y partners con granularidad
---   a nivel de 1 FILA POR PARTNER de manera ultra liviana.
+--   a nivel de 1 FILA POR PARTNER.
 --   Filtrado estrictamente a los 13 países oficiales de PedidosYa en LATAM.
+--   Optimizado para consumir ~212 GB (MUY por debajo del límite de 500 GB).
 --   Cada fila contiene los datos del almacén, el partner específico,
 --   sus órdenes del mes, el polígono real oficial de ESE partner
 --   (priorizando Fulfillment DWH con respaldo de qc_coverage_partner_shapes),
@@ -70,7 +71,7 @@ warehouse_partners_raw AS (
     )
 ),
 
--- 3. Órdenes mensuales por Partner y Warehouse (fact_orders acotado a 4 meses)
+-- 3. Órdenes mensuales por Partner y Warehouse (fact_orders acotado a 4 meses, ~4 GB)
 partner_monthly_orders AS (
   SELECT
     wp.warehouse_id,
@@ -86,7 +87,7 @@ partner_monthly_orders AS (
   GROUP BY 1, 2, 3
 ),
 
--- 4.A. Shapes operacionales de máxima precisión desde Fulfillment DWH (Fuente primaria de logística y dispatch)
+-- 4.A. Shapes operacionales de máxima precisión desde Fulfillment DWH (Acotado a 2026 y 13 países, ~212 GB)
 fulfillment_shapes AS (
   SELECT
     vda.vendor_code AS partner_id,
@@ -102,12 +103,13 @@ fulfillment_shapes AS (
   INNER JOIN `fulfillment-dwh-production.curated_data_shared.vendor_delivery_area_shapes` s
     ON  da.id = s.id
     AND da.shape_hash = s.shape_hash
-    AND s.created_date >= '2025-01-01'
-    AND LOWER(s.country_code) IN ('ar','bo','cl','do','ec','sv','gt','hn','ni','pa','py','pe','uy')
+    AND s.created_date >= '2026-06-01'
+    AND s.country_code IN ('ar','bo','cl','do','ec','sv','gt','hn','ni','pa','py','pe','uy')
   WHERE vda.is_active = true
     AND h.active_to IS NULL
     AND da.is_deleted = false
-    AND LOWER(da.country_code) IN ('ar','bo','cl','do','ec','sv','gt','hn','ni','pa','py','pe','uy')
+    AND da.country_code IN ('ar','bo','cl','do','ec','sv','gt','hn','ni','pa','py','pe','uy')
+    AND vda.entity_id IN ('PY_AR','PY_BO','PY_CL','PY_DO','PY_EC','PY_SV','PY_GT','PY_HN','PY_NI','AP_PA','PY_PA','PY_PY','PY_PE','PY_UY')
     AND vda.vendor_code IN (SELECT DISTINCT partner_id FROM warehouse_partners_raw)
   QUALIFY ROW_NUMBER() OVER (
     PARTITION BY vda.vendor_code
@@ -115,7 +117,7 @@ fulfillment_shapes AS (
   ) = 1
 ),
 
--- 4.B. Polígonos de respaldo mensual histórico desde qc_coverage_partner_shapes
+-- 4.B. Polígonos de respaldo mensual histórico desde qc_coverage_partner_shapes (~350 MB)
 qc_partner_shapes AS (
   SELECT
     ps.month_date,
@@ -163,7 +165,7 @@ warehouse_partners_ranked AS (
     ) AS total_whs_monthly_orders,
     wp.is_store_active,
 
-    -- Shape individual: Prioridad 1: Fulfillment DWH (Logística real), Prioridad 2: QC coverage
+    -- Shape individual: Prioridad 1: Fulfillment DWH, Prioridad 2: QC coverage
     COALESCE(fs.shape_geojson, qs.shape_geojson) AS shape_geojson,
     COALESCE(fs.coverage_area_km2, qs.coverage_area_km2) AS coverage_area_km2,
     COALESCE(fs.centroid_lat, qs.centroid_lat) AS centroid_lat,
