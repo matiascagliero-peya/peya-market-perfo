@@ -880,21 +880,10 @@
         metaIndex = JSON.parse(localStorage.getItem('allmap_saved_zones_metadata') || '[]');
       } catch(e) {}
 
-      const zone = targetZone || findBestMatchingCachedZone(bounds, getCurrentActiveMonth()) || (metaIndex.length > 0 ? metaIndex[0] : null);
+      const zone = targetZone || findBestMatchingCachedZone(bounds, getCurrentActiveMonth());
       if (!zone) {
-        showToast('No hay datos guardados para esta vista', 'warning');
+        showToast('No hay datos guardados de BigQuery para esta zona en pantalla. Podés censarla desde "Calcular Heatmap".', 'info');
         return;
-      }
-
-      // Si el mapa está lejos de la zona guardada, centrar la cámara en ella
-      if (zone.bounds && map) {
-        const center = map.getCenter();
-        const bMidLat = (zone.bounds.minLat + zone.bounds.maxLat) / 2;
-        const bMidLng = (zone.bounds.minLng + zone.bounds.maxLng) / 2;
-        if (!center || getDistanceKm(center.lat(), center.lng(), bMidLat, bMidLng) > 15) {
-          map.panTo({ lat: bMidLat, lng: bMidLng });
-          if (map.getZoom() < 13) map.setZoom(14);
-        }
       }
 
       let rawPoints = getRealPointsFromLocalStorage(zone.key) || getRealPointsFromLocalStorage(zone.storageKey);
@@ -1922,9 +1911,15 @@
         this._updateBrush(baseR);
         const brush = this.brushCanvas;
 
-        // Normalización de intensidad:
-        const count = Math.max(30, visiblePoints.length);
-        const basePointAlpha = Math.min(0.14, Math.max(0.010, 55 / count)) * zoomDensityScale;
+        // Calibración de alfa por punto para habilitar toda la gama cromática (Cian -> Verde -> Amarillo -> Naranja -> Rojo):
+        // Cada domicilio aporta una base de opacidad óptima sin dividirse por el total global de 70.000 puntos,
+        // permitiendo que las zonas con concentración alcancen con naturalidad el amarillo (65%) y el rojo PeYa (88%).
+        let basePointAlpha = 0.09;
+        if (zoom <= 11) basePointAlpha = 0.12;
+        else if (zoom === 12) basePointAlpha = 0.10; // Gama viva completa a zoom 12
+        else if (zoom === 13) basePointAlpha = 0.075; // No empastar todo en amarillo a zoom 13
+        else if (zoom === 14) basePointAlpha = 0.055;
+        else basePointAlpha = 0.040;
 
         for (let i = 0; i < visiblePoints.length; i++) {
           const pt = visiblePoints[i];
@@ -1940,7 +1935,7 @@
           if (rawW <= 0) continue; // Si para esta métrica no tiene valor (ej. 0 órdenes), NO emite calor
 
           const wFactor = Math.min(2.5, Math.max(0.7, Math.sqrt(rawW)));
-          const ptAlpha = Math.min(0.24, basePointAlpha * wFactor);
+          const ptAlpha = Math.min(0.35, basePointAlpha * wFactor);
           const ptR = baseR * (0.85 + Math.min(0.4, wFactor * 0.15));
 
           this.offscreenCtx.globalAlpha = ptAlpha;
@@ -2069,16 +2064,7 @@
 
         const hasOverlap = !(pMinLat > cMaxLat || pMaxLat < cMinLat || pMinLng > cMaxLng || pMaxLng < cMinLng);
         if (!hasOverlap) {
-          window.logLiveDebug(`[Heatmap] [Aviso] Los ${len.toLocaleString('es-AR')} puntos pertenecen a otra zona fuera de la vista actual. Re-encuadrando automáticamente sobre la zona censada...`, 'warn');
-          try {
-            const dataBounds = new google.maps.LatLngBounds(
-              new google.maps.LatLng(pMinLat, pMinLng),
-              new google.maps.LatLng(pMaxLat, pMaxLng)
-            );
-            map.fitBounds(dataBounds, 40);
-          } catch(errFit) {
-            window.logLiveDebug(`[Heatmap] Error en fitBounds: ${errFit.message}`, 'error');
-          }
+          window.logLiveDebug(`[Heatmap] Los ${len.toLocaleString('es-AR')} puntos pertenecen a otra zona fuera de la vista actual. Manteniendo la cámara del usuario en su posición actual.`, 'info');
         }
       }
     }
@@ -2103,7 +2089,22 @@
 
         const currentZoom = (map && map.getZoom) ? map.getZoom() : 14;
         const dynRadius = (typeof window.getDynamicHeatmapRadius === 'function') ? window.getDynamicHeatmapRadius(currentZoom) : 28;
-        const dynIntensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function') ? window.getDynamicHeatmapMaxIntensity(currentZoom, currentHeatmapLayer, mData.length) : 35;
+
+        const isRealBq = Boolean(window.IS_USING_REAL_BQ_HEATMAP || (points[0] && points[0].isRealBigQuery));
+        let dynIntensity = 35;
+        if (isRealBq) {
+          // Para domicilios reales individuales de BigQuery (cada punto = 1 usuario o 1 pedido):
+          // En una manzana urbana típica, 4-6 usuarios dan verde, 10-14 dan amarillo y 18+ dan rojo PeYa
+          if (currentZoom <= 11) dynIntensity = 36;
+          else if (currentZoom === 12) dynIntensity = 25;
+          else if (currentZoom === 13) dynIntensity = 18;
+          else if (currentZoom === 14) dynIntensity = 12;
+          else dynIntensity = 8;
+        } else {
+          dynIntensity = (typeof window.getDynamicHeatmapMaxIntensity === 'function')
+            ? window.getDynamicHeatmapMaxIntensity(currentZoom, currentHeatmapLayer, mData.length)
+            : 35;
+        }
 
         if (gHeatmapLayer && !(gHeatmapLayer instanceof google.maps.visualization.HeatmapLayer)) {
           try { gHeatmapLayer.setMap(null); } catch(e) {}

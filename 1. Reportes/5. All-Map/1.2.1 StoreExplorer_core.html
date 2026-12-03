@@ -2191,14 +2191,8 @@
         manuallyDeselectedIds.clear();
         applyViewportAutoload();
       } else {
-        // Al desactivar el autofiltrado, seleccionar y dibujar automáticamente todas las tiendas del filtro actual
-        const filtered = getCurrentlyFilteredWarehouses();
-        manuallyDeselectedIds.clear();
-        filtered.forEach(w => {
-          selectedWarehouseIds.add(String(w.warehouse_id).trim());
-        });
+        // Al desactivar el autofiltrado: mantener intacta la selección actual del usuario sin forzar todas las tiendas
         renderWarehouseCards();
-        drawWarehousesOnMap(true);
       }
     }
 

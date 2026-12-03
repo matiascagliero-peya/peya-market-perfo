@@ -411,6 +411,16 @@
           </select>
           <script>(function(){ try { var s = document.getElementById('grid-divisions-select'); if(s) s.value = '32'; var l = document.getElementById('grid-divisions-label'); if(l) l.textContent = '32×32 (1.024)'; } catch(e){} })();</script>
 
+          <!-- Segundo Selector: Métrica en Cuadrantes (Peya MAUs vs Dmart MAUs) -->
+          <div style="display:flex; align-items:center; justify-content:space-between; font-size:10px; color:var(--text-sheet-muted); font-weight:700; margin-top:4px;">
+            <span>Métrica Visualizada:</span>
+            <span id="grid-metric-label" style="color:#0284c7; font-weight:800;">Peya MAUs</span>
+          </div>
+          <select id="grid-metric-select" class="toolbar-select" style="font-size:11px; padding:3px 6px;" onchange="changeGridMetric(this.value)">
+            <option value="peya_maus" selected>1. Peya MAUs (Usuarios Plataforma)</option>
+            <option value="dmart_maus">2. Dmart MAUs (Compradores Darkstore)</option>
+          </select>
+
           <!-- Botón On-Demand para calcular usuarios con BigQuery y Checkbox para ocultar números -->
           <div style="display:flex; align-items:center; gap:5px; margin-top:3px;">
             <button type="button" id="btn-calc-grid-users" class="btn-calc-grid" style="flex:1;" onclick="confirmAndCalculateGridUsers()">

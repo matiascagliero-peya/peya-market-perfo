@@ -209,6 +209,22 @@
       }
     }
 
+    var currentGridMetric = 'peya_maus'; // 'peya_maus' | 'dmart_maus'
+
+    function changeGridMetric(val) {
+      currentGridMetric = (val === 'dmart_maus') ? 'dmart_maus' : 'peya_maus';
+      const sel = document.getElementById('grid-metric-select');
+      if (sel) sel.value = currentGridMetric;
+      const lbl = document.getElementById('grid-metric-label');
+      if (lbl) {
+        lbl.textContent = (currentGridMetric === 'dmart_maus') ? 'Dmart MAUs' : 'Peya MAUs';
+        lbl.style.color = (currentGridMetric === 'dmart_maus') ? '#ea044e' : '#0284c7';
+      }
+      drawGridOnMap();
+      showToast(currentGridMetric === 'dmart_maus' ? 'Cuadrantes: Dmart MAUs (Compradores Darkstore)' : 'Cuadrantes: Peya MAUs (Usuarios Plataforma)', 'info');
+    }
+    window.changeGridMetric = changeGridMetric;
+
     var gridCellPolygons = [];
     var gridNumberMarkers = [];
 
@@ -584,13 +600,15 @@
           }
         }
 
-        // Escala de calor basada estrictamente en PLATFORM MAUS (densidad total de usuarios de la app en la celda)
-        let maxPlatformUsers = 0;
+        // Escala de calor basada en la métrica seleccionada (Peya MAUs o Dmart MAUs)
+        let maxMetricUsers = 0;
         if (usersMap) {
           Object.values(usersMap).forEach(u => {
             if (u) {
-              const pu = Number(u.peya_users || u.platform_users || u.total_users || 0);
-              if (pu > maxPlatformUsers) maxPlatformUsers = pu;
+              const val = (currentGridMetric === 'dmart_maus')
+                ? Number(u.dmart_users || 0)
+                : Number(u.peya_users || u.platform_users || u.total_users || 0);
+              if (val > maxMetricUsers) maxMetricUsers = val;
             }
           });
         }
@@ -707,33 +725,34 @@
             const dmartUsers = hasUserData ? Number(cellUserData.dmart_users || 0) : 0;
             const plusUsers = hasUserData ? Number(cellUserData.plus_users || 0) : 0;
 
-            // Colorimetría de Cuadrantes basada estrictamente en PLATFORM MAUS (usuarios totales de la app en la celda)
-            // Si la celda está vacía (previa a calcular en BQ): mostrar reticulado cian nítido para ver el tamaño
-            let strokeCol = '#06b6d4';
-            let fillCol = '#06b6d4';
-            let baseFillOpacity = 0.12; // Relleno cian visible para ver el tamaño previo a cargar
+            const cellVal = (currentGridMetric === 'dmart_maus') ? dmartUsers : platformUsers;
+
+            // Colorimetría de Cuadrantes adaptada dinámicamente a la métrica seleccionada
+            let strokeCol = (currentGridMetric === 'dmart_maus') ? '#ea044e' : '#06b6d4';
+            let fillCol = strokeCol;
+            let baseFillOpacity = 0.12;
 
             if (hasUserData) {
-              const ratio = maxPlatformUsers > 0 ? (platformUsers / maxPlatformUsers) : 0;
-              if (platformUsers === 0) {
+              const ratio = maxMetricUsers > 0 ? (cellVal / maxMetricUsers) : 0;
+              if (cellVal === 0) {
                 strokeCol = '#94a3b8';
                 fillCol = '#94a3b8';
                 baseFillOpacity = 0.08;
               } else if (ratio < 0.25) {
-                strokeCol = '#0284c7';
-                fillCol = '#0284c7';
+                strokeCol = (currentGridMetric === 'dmart_maus') ? '#f472b6' : '#0284c7';
+                fillCol = strokeCol;
                 baseFillOpacity = 0.22;
               } else if (ratio < 0.50) {
-                strokeCol = '#10b981';
-                fillCol = '#10b981';
+                strokeCol = (currentGridMetric === 'dmart_maus') ? '#f97316' : '#10b981';
+                fillCol = strokeCol;
                 baseFillOpacity = 0.35;
               } else if (ratio < 0.75) {
-                strokeCol = '#f59e0b';
-                fillCol = '#f59e0b';
+                strokeCol = (currentGridMetric === 'dmart_maus') ? '#ea044e' : '#f59e0b';
+                fillCol = strokeCol;
                 baseFillOpacity = 0.48;
               } else {
-                strokeCol = '#ea044e';
-                fillCol = '#ea044e';
+                strokeCol = (currentGridMetric === 'dmart_maus') ? '#990334' : '#ea044e';
+                fillCol = strokeCol;
                 baseFillOpacity = 0.64;
               }
             }
@@ -750,14 +769,14 @@
               clickable: true
             });
 
-            // Número de Platform Users: mostrar en todas las celdas con usuarios
-            if (platformUsers >= 1) {
+            // Número en la celda: se adapta automáticamente a Peya MAUs o Dmart MAUs
+            if (cellVal >= 1) {
               const formatCompactUserNumber = (num) => {
                 const n = Number(num) || 0;
                 if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
                 return String(n);
               };
-              const badgeLabel = formatCompactUserNumber(platformUsers);
+              const badgeLabel = formatCompactUserNumber(cellVal);
               const curZ = (map && map.getZoom) ? map.getZoom() : 15;
               const minZForNum = isManzanasMode ? 15 : (divisionsNum >= 32 ? 15 : 14);
               const initialNumberVisible = (!isGridNumbersHidden && curZ >= minZForNum);
