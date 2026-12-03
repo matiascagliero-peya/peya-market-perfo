@@ -123,7 +123,7 @@
 
     // Catálogo del censo espacial oficial BigQuery (Fulfillment DWH + qc_coverage_customer_location)
     // Cubre el 100% de los darkstores de Uruguay donde qc_coverage_partner_shapes tiene shapes en NULL
-    const UY_PRECALCULATED_COVERED_MAUS = {
+    var UY_PRECALCULATED_COVERED_MAUS = window.UY_PRECALCULATED_COVERED_MAUS || {
       // Carrasco Norte (UY_10, partner 286799, 21.54 km²) -> 17.710 Covered MAUs
       '9b67c6c6-1aea-48f9-91a6-dabb46a47636': 17710,
       'carrasco norte': 17710,
@@ -174,6 +174,7 @@
       '286795': 21380,
       'uy_7': 21380
     };
+    window.UY_PRECALCULATED_COVERED_MAUS = UY_PRECALCULATED_COVERED_MAUS;
 
     function calculateWarehouseResidencyMetrics(w) {
       const totOrd = Number(w.orders) || Number(w.total_orders) || 0;
@@ -896,7 +897,7 @@
     }
 
     // Datos precalculados oficiales directos de BigQuery para AR_521_Martinez_II / AR_5_Martinez
-    const PRECALCULATED_MARTINEZ_RINGS = [
+    var PRECALCULATED_MARTINEZ_RINGS = window.PRECALCULATED_MARTINEZ_RINGS || [
       { warehouse_id: '8827443d-b915-4b80-8b1d-41c67f3da95d', warehouse_name: 'AR_521_Martinez_II', anillo_order: 1, anillo: '< 1 KM', ringBase: '< 1 KM', cuadrante: 'Norte', cuadrante_key: 'N', covered_maus: 470, dmart_maus: 124, penetration_pct: 26.4, orders: 332, frequency: 2.68, net_sales: 5083.9, avg_dt_min: 16.5 },
       { warehouse_id: '8827443d-b915-4b80-8b1d-41c67f3da95d', warehouse_name: 'AR_521_Martinez_II', anillo_order: 1, anillo: '< 1 KM', ringBase: '< 1 KM', cuadrante: 'Este', cuadrante_key: 'E', covered_maus: 992, dmart_maus: 306, penetration_pct: 30.8, orders: 857, frequency: 2.80, net_sales: 15222.8, avg_dt_min: 17.1 },
       { warehouse_id: '8827443d-b915-4b80-8b1d-41c67f3da95d', warehouse_name: 'AR_521_Martinez_II', anillo_order: 1, anillo: '< 1 KM', ringBase: '< 1 KM', cuadrante: 'Sur', cuadrante_key: 'S', covered_maus: 856, dmart_maus: 236, penetration_pct: 27.6, orders: 610, frequency: 2.58, net_sales: 9566.2, avg_dt_min: 16.8 },
@@ -926,9 +927,10 @@
       { warehouse_id: '8827443d-b915-4b80-8b1d-41c67f3da95d', warehouse_name: 'AR_521_Martinez_II', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', cuadrante: 'Sur', cuadrante_key: 'S', covered_maus: 2333, dmart_maus: 139, penetration_pct: 6.0, orders: 201, frequency: 1.45, net_sales: 4181.9, avg_dt_min: 33.1 },
       { warehouse_id: '8827443d-b915-4b80-8b1d-41c67f3da95d', warehouse_name: 'AR_521_Martinez_II', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', cuadrante: 'Oeste', cuadrante_key: 'O', covered_maus: 380, dmart_maus: 26, penetration_pct: 6.8, orders: 39, frequency: 1.50, net_sales: 710.0, avg_dt_min: 32.8 }
     ];
+    window.PRECALCULATED_MARTINEZ_RINGS = PRECALCULATED_MARTINEZ_RINGS;
 
     // Datos oficiales verificados de BigQuery para PedidosYa Market - Equipetrol (Santa Cruz de la Sierra, Bolivia)
-    const PRECALCULATED_EQUIPETROL_RINGS_2026_10 = [
+    var PRECALCULATED_EQUIPETROL_RINGS_2026_10 = window.PRECALCULATED_EQUIPETROL_RINGS_2026_10 || [
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 1, anillo: '< 1 KM', ringBase: '< 1 KM', covered_maus: 19502, dmart_maus: 5230, penetration_pct: 26.8, orders: 14412, net_sales: 1458456, avg_dt_min: 18.3 },
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 2, anillo: '1-2 KM', ringBase: '1-2 KM', covered_maus: 25718, dmart_maus: 4565, penetration_pct: 17.8, orders: 10697, net_sales: 1016144, avg_dt_min: 22.4 },
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 3, anillo: '2-3 KM', ringBase: '2-3 KM', covered_maus: 29034, dmart_maus: 3410, penetration_pct: 11.7, orders: 6837, net_sales: 658389, avg_dt_min: 27.2 },
@@ -938,8 +940,9 @@
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', covered_maus: 6383, dmart_maus: 304, penetration_pct: 4.8, orders: 495, net_sales: 48477, avg_dt_min: 42.1 },
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-10-01', anillo_order: 8, anillo: '> 8 KM', ringBase: '> 8 KM', covered_maus: 18020, dmart_maus: 600, penetration_pct: 3.3, orders: 840, net_sales: 79683, avg_dt_min: 50.3 }
     ];
+    window.PRECALCULATED_EQUIPETROL_RINGS_2026_10 = PRECALCULATED_EQUIPETROL_RINGS_2026_10;
 
-    const PRECALCULATED_EQUIPETROL_RINGS_2026_11 = [
+    var PRECALCULATED_EQUIPETROL_RINGS_2026_11 = window.PRECALCULATED_EQUIPETROL_RINGS_2026_11 || [
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 1, anillo: '< 1 KM', ringBase: '< 1 KM', covered_maus: 20383, dmart_maus: 5531, penetration_pct: 27.1, orders: 15105, net_sales: 1541948, avg_dt_min: 21.8 },
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 2, anillo: '1-2 KM', ringBase: '1-2 KM', covered_maus: 26731, dmart_maus: 5014, penetration_pct: 18.8, orders: 11625, net_sales: 1109547, avg_dt_min: 26.0 },
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 3, anillo: '2-3 KM', ringBase: '2-3 KM', covered_maus: 30133, dmart_maus: 3811, penetration_pct: 12.6, orders: 7299, net_sales: 700054, avg_dt_min: 30.9 },
@@ -947,8 +950,9 @@
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 5, anillo: '4-5 KM', ringBase: '4-5 KM', covered_maus: 16157, dmart_maus: 1650, penetration_pct: 10.2, orders: 3092, net_sales: 349599, avg_dt_min: 39.8 },
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 6, anillo: '5-6.5 KM', ringBase: '5-6.5 KM', covered_maus: 7062, dmart_maus: 565, penetration_pct: 8.0, orders: 1003, net_sales: 102392, avg_dt_min: 43.1 },
       { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 7, anillo: '6.5-8 KM', ringBase: '6.5-8 KM', covered_maus: 6775, dmart_maus: 387, penetration_pct: 5.7, orders: 583, net_sales: 61500, avg_dt_min: 46.7 },
-      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 8, anillo: '> 8 KM', ringBase: '> 8 KM', covered_maus: 19293, dmart_maus: 822, penetration_pct: 4.3, orders: 1133, net_sales: 110611, avg_dt_min: 55.1 }
+      { warehouse_id: 'BO_1_Equipetrol', warehouse_name: 'PedidosYa Market - Equipetrol', month_date: '2026-11-01', anillo_order: 8, anillo: '> 8 KM', ringBase: '> 8 KM', covered_maus: 18830, dmart_maus: 630, penetration_pct: 3.3, orders: 880, net_sales: 84200, avg_dt_min: 52.0 }
     ];
+    window.PRECALCULATED_EQUIPETROL_RINGS_2026_11 = PRECALCULATED_EQUIPETROL_RINGS_2026_11;
 
     // Matching tolerante de nombres y etiquetas de anillos (7 radios concéntricos)
     function matchRing(sheetAnillo, target) {
