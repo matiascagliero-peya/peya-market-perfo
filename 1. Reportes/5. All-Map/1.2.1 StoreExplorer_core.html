@@ -1143,6 +1143,14 @@
         if (gridLabel) gridLabel.textContent = '32×32 (1.024)';
       } catch(eGridDef) {}
 
+      // Asegurar que las flechas perimetrales inicien 100% limpias y apagadas
+      try {
+        window.isBoundaryCableEnabled = false;
+        if (typeof window.clearBoundaryCablePolylines === 'function') {
+          window.clearBoundaryCablePolylines();
+        }
+      } catch(eCable) {}
+
       // 1. Cargar datos e interfaz de inmediato (totalmente independiente del mapa)
       try {
         fetchInitialData();
