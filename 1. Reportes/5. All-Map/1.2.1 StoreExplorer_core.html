@@ -2269,6 +2269,20 @@
           w.total_enabled_partners = st.total_enabled_partners || w.total_enabled_partners || 1;
           if (st.all_partners_display) w.all_partners_display = st.all_partners_display;
 
+          // Métricas operativas clave (Seamless %, Avg Delivery Time, Frecuencia)
+          if (st.seamless_delivery_pct !== undefined && st.seamless_delivery_pct !== null && Number(st.seamless_delivery_pct) > 0) {
+            w.seamless_delivery_pct = Number(st.seamless_delivery_pct);
+            w.seamless_pct = Number(st.seamless_delivery_pct);
+          }
+          if (st.avg_delivery_time_min !== undefined && st.avg_delivery_time_min !== null && Number(st.avg_delivery_time_min) > 0) {
+            w.avg_delivery_time_min = Number(st.avg_delivery_time_min);
+            w.avg_dt = Number(st.avg_delivery_time_min);
+          }
+          if (st.frequency !== undefined && st.frequency !== null && Number(st.frequency) > 0) {
+            w.frequency = Number(st.frequency);
+            w.monthly_frequency = Number(st.frequency);
+          }
+
           // Penetración dinámica por mes
           if (w.covered_maus > 0 && w.dmart_users > 0) {
             w.penetration_pct = Number(((w.dmart_users / w.covered_maus) * 100).toFixed(1));

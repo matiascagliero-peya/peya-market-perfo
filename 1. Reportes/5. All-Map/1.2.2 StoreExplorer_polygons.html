@@ -275,9 +275,30 @@
       const selectedPartnerObj = currentSelectedPartnerId ? allPartners.find(p => String(p.id) === currentSelectedPartnerId) : null;
 
       const res = calculateWarehouseResidencyMetrics(w);
-      const seamlessVal = w.seamless_delivery_pct ? Number(w.seamless_delivery_pct).toFixed(1) + '%' : (w.seamless_pct ? w.seamless_pct + '%' : '—');
-      const avgDtVal = w.avg_delivery_time_min ? Number(w.avg_delivery_time_min).toFixed(1) + ' min' : (w.avg_dt ? w.avg_dt + ' min' : '—');
-      const freqVal = w.frequency ? Number(w.frequency).toFixed(2) : ((res.dmartTotal > 0 && res.totOrd > 0) ? (res.totOrd / res.dmartTotal).toFixed(2) : '—');
+      const curMo = (typeof getCurrentFilterMonth === 'function') ? getCurrentFilterMonth() : (document.getElementById('filter-month') ? document.getElementById('filter-month').value : '2026-09-01');
+      const stMap = (typeof initialData !== 'undefined' && initialData && initialData.monthlyStatus && initialData.monthlyStatus[curMo]) || {};
+      const st = stMap[String(w.warehouse_id).trim()] || stMap[w.warehouse_id] || {};
+
+      const rawSeamless = (w.seamless_delivery_pct && Number(w.seamless_delivery_pct) > 0)
+        ? Number(w.seamless_delivery_pct)
+        : ((st.seamless_delivery_pct && Number(st.seamless_delivery_pct) > 0)
+          ? Number(st.seamless_delivery_pct)
+          : (w.seamless_pct ? Number(w.seamless_pct) : (st.seamless_pct ? Number(st.seamless_pct) : null)));
+      const seamlessVal = rawSeamless ? rawSeamless.toFixed(1) + '%' : '—';
+
+      const rawAvgDt = (w.avg_delivery_time_min && Number(w.avg_delivery_time_min) > 0)
+        ? Number(w.avg_delivery_time_min)
+        : ((st.avg_delivery_time_min && Number(st.avg_delivery_time_min) > 0)
+          ? Number(st.avg_delivery_time_min)
+          : (w.avg_dt ? Number(w.avg_dt) : (st.avg_dt ? Number(st.avg_dt) : null)));
+      const avgDtVal = rawAvgDt ? rawAvgDt.toFixed(1) + ' min' : '—';
+
+      const rawFreq = (w.frequency && Number(w.frequency) > 0)
+        ? Number(w.frequency)
+        : ((st.frequency && Number(st.frequency) > 0)
+          ? Number(st.frequency)
+          : (w.monthly_frequency ? Number(w.monthly_frequency) : (st.monthly_frequency ? Number(st.monthly_frequency) : null)));
+      const freqVal = rawFreq ? rawFreq.toFixed(2) : ((res.dmartTotal > 0 && res.totOrd > 0) ? (res.totOrd / res.dmartTotal).toFixed(2) : '—');
 
       return `
         <div style="font-family:'Outfit',system-ui,sans-serif; padding:7px 10px 10px 10px; width:295px; max-width:305px; max-height:min(390px, calc(100vh - 120px)); overflow-y:auto; overflow-x:hidden; box-sizing:border-box; scrollbar-width:thin; background:var(--bg-sheet); color:var(--text-sheet-body);">
@@ -604,9 +625,30 @@
       const isStoreActive = isWarehouseActiveInMonth(w);
       const ring = isInsideCoverage ? getRingInfoAtPosition(w, latLng) : null;
       const res = calculateWarehouseResidencyMetrics(w);
-      const seamlessVal = w.seamless_delivery_pct ? Number(w.seamless_delivery_pct).toFixed(1) + '%' : (w.seamless_pct ? w.seamless_pct + '%' : '—');
-      const avgDtVal = w.avg_delivery_time_min ? Number(w.avg_delivery_time_min).toFixed(1) + ' min' : (w.avg_dt ? w.avg_dt + ' min' : '—');
-      const freqVal = w.frequency ? Number(w.frequency).toFixed(2) : ((res.dmartTotal > 0 && res.totOrd > 0) ? (res.totOrd / res.dmartTotal).toFixed(2) : '—');
+      const curMo = (typeof getCurrentFilterMonth === 'function') ? getCurrentFilterMonth() : (document.getElementById('filter-month') ? document.getElementById('filter-month').value : '2026-09-01');
+      const stMap = (typeof initialData !== 'undefined' && initialData && initialData.monthlyStatus && initialData.monthlyStatus[curMo]) || {};
+      const st = stMap[String(w.warehouse_id).trim()] || stMap[w.warehouse_id] || {};
+
+      const rawSeamless = (w.seamless_delivery_pct && Number(w.seamless_delivery_pct) > 0)
+        ? Number(w.seamless_delivery_pct)
+        : ((st.seamless_delivery_pct && Number(st.seamless_delivery_pct) > 0)
+          ? Number(st.seamless_delivery_pct)
+          : (w.seamless_pct ? Number(w.seamless_pct) : (st.seamless_pct ? Number(st.seamless_pct) : null)));
+      const seamlessVal = rawSeamless ? rawSeamless.toFixed(1) + '%' : '—';
+
+      const rawAvgDt = (w.avg_delivery_time_min && Number(w.avg_delivery_time_min) > 0)
+        ? Number(w.avg_delivery_time_min)
+        : ((st.avg_delivery_time_min && Number(st.avg_delivery_time_min) > 0)
+          ? Number(st.avg_delivery_time_min)
+          : (w.avg_dt ? Number(w.avg_dt) : (st.avg_dt ? Number(st.avg_dt) : null)));
+      const avgDtVal = rawAvgDt ? rawAvgDt.toFixed(1) + ' min' : '—';
+
+      const rawFreq = (w.frequency && Number(w.frequency) > 0)
+        ? Number(w.frequency)
+        : ((st.frequency && Number(st.frequency) > 0)
+          ? Number(st.frequency)
+          : (w.monthly_frequency ? Number(w.monthly_frequency) : (st.monthly_frequency ? Number(st.monthly_frequency) : null)));
+      const freqVal = rawFreq ? rawFreq.toFixed(2) : ((res.dmartTotal > 0 && res.totOrd > 0) ? (res.totOrd / res.dmartTotal).toFixed(2) : '—');
 
       // Si se está dibujando un partner específico (no el principal por defecto)
       if (activePartnerObj) {

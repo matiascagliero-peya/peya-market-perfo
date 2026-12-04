@@ -937,10 +937,15 @@ function getStoreExplorerInitialData(forceRefresh) {
 
   // Cruzar con 2. WHS orders para obtener los datos reales de usuarios, penetración y órdenes de cada tienda
   const allOrdersRecords = fetchWhsOrdersFromSheetsApi();
+  const ordersByMonthAndWhs = new Map();
   const ordersByWhsMap = new Map();
   if (Array.isArray(allOrdersRecords)) {
-    allOrdersRecords.filter(o => o.month_date === defaultMonth).forEach(o => {
-      ordersByWhsMap.set(String(o.warehouse_id).trim(), o);
+    allOrdersRecords.forEach(o => {
+      const k = `${o.month_date}__${String(o.warehouse_id).trim()}`;
+      ordersByMonthAndWhs.set(k, o);
+      if (o.month_date === defaultMonth) {
+        ordersByWhsMap.set(String(o.warehouse_id).trim(), o);
+      }
     });
   }
 
@@ -1028,6 +1033,12 @@ function getStoreExplorerInitialData(forceRefresh) {
         out_zone_users: ordInfo.out_zone_users || 0,
         in_zone_orders: ordInfo.in_zone_orders || 0,
         out_zone_orders: ordInfo.out_zone_orders || 0,
+        seamless_delivery_pct: ordInfo.seamless_delivery_pct || 0,
+        seamless_pct: ordInfo.seamless_delivery_pct || 0,
+        avg_delivery_time_min: ordInfo.avg_delivery_time_min || 0,
+        avg_dt: ordInfo.avg_delivery_time_min || 0,
+        frequency: ordInfo.monthly_frequency || 0,
+        monthly_frequency: ordInfo.monthly_frequency || 0,
         coverage_area_km2: w.coverage_area_km2,
         main_partner_name: w.main_partner_name,
         all_partners_display: w.all_partners_display,
@@ -1054,6 +1065,7 @@ function getStoreExplorerInitialData(forceRefresh) {
       const wLat = (w.lat !== null && !isNaN(w.lat) && w.lat !== 0) ? w.lat : (w.centroid_lat || 0);
       const wLng = (w.lng !== null && !isNaN(w.lng) && w.lng !== 0) ? w.lng : (w.centroid_lng || 0);
       const isActiveInMonth = Boolean(w.is_active !== false);
+      const ordInfo = ordersByWhsMap.get(String(w.warehouse_id).trim()) || {};
       whsMap.set(w.warehouse_id, {
         warehouse_id: w.warehouse_id,
         warehouse_name: w.warehouse_name,
@@ -1064,7 +1076,7 @@ function getStoreExplorerInitialData(forceRefresh) {
         lat: wLat,
         lng: wLng,
         penetration_pct: 0,
-        orders: w.monthly_orders || 0,
+        orders: ordInfo.total_orders || w.monthly_orders || 0,
         is_active: isActiveInMonth,
         total_enabled_partners: w.total_enabled_partners || 1,
         active_partners_in_month: w.active_partners_in_month || 0,
@@ -1072,6 +1084,12 @@ function getStoreExplorerInitialData(forceRefresh) {
         peya_users: w.peya_users || 0,
         covered_maus: w.covered_maus || 0,
         dmart_users: w.dmart_users || 0,
+        seamless_delivery_pct: ordInfo.seamless_delivery_pct || 0,
+        seamless_pct: ordInfo.seamless_delivery_pct || 0,
+        avg_delivery_time_min: ordInfo.avg_delivery_time_min || 0,
+        avg_dt: ordInfo.avg_delivery_time_min || 0,
+        frequency: ordInfo.monthly_frequency || 0,
+        monthly_frequency: ordInfo.monthly_frequency || 0,
         coverage_area_km2: w.coverage_area_km2,
         main_partner_name: w.main_partner_name,
         all_partners_display: w.all_partners_display,
@@ -1100,12 +1118,21 @@ function getStoreExplorerInitialData(forceRefresh) {
       monthlyStatusMap[r.month_date] = {};
     }
     const isActiveInMonth = Boolean(r.is_active !== false);
+    const ordMonthInfo = ordersByMonthAndWhs.get(`${r.month_date}__${String(r.warehouse_id).trim()}`) || {};
+
     monthlyStatusMap[r.month_date][r.warehouse_id] = {
       is_active: isActiveInMonth,
-      orders: r.monthly_orders || 0,
-      peya_users: r.peya_users || 0,
-      covered_maus: r.covered_maus || 0,
-      dmart_users: r.dmart_users || 0,
+      orders: ordMonthInfo.total_orders || r.monthly_orders || 0,
+      peya_users: ordMonthInfo.peya_users || ordMonthInfo.covered_maus || r.peya_users || 0,
+      covered_maus: ordMonthInfo.covered_maus || ordMonthInfo.peya_users || r.covered_maus || 0,
+      dmart_users: ordMonthInfo.dmart_users || r.dmart_users || 0,
+      penetration_pct: ordMonthInfo.penetration_pct || 0,
+      seamless_delivery_pct: ordMonthInfo.seamless_delivery_pct || 0,
+      seamless_pct: ordMonthInfo.seamless_delivery_pct || 0,
+      avg_delivery_time_min: ordMonthInfo.avg_delivery_time_min || 0,
+      avg_dt: ordMonthInfo.avg_delivery_time_min || 0,
+      frequency: ordMonthInfo.monthly_frequency || 0,
+      monthly_frequency: ordMonthInfo.monthly_frequency || 0,
       total_enabled_partners: r.total_enabled_partners || 1,
       active_partners_in_month: r.active_partners_in_month || 0,
       all_partners_display: r.all_partners_display || '',
