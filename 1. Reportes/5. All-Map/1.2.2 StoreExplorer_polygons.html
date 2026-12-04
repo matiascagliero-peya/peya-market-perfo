@@ -280,7 +280,7 @@
       const freqVal = w.frequency ? Number(w.frequency).toFixed(2) : ((res.dmartTotal > 0 && res.totOrd > 0) ? (res.totOrd / res.dmartTotal).toFixed(2) : '—');
 
       return `
-        <div style="font-family:'Outfit',system-ui,sans-serif; padding:7px 10px 10px 10px; width:295px; max-width:305px; box-sizing:border-box; overflow:hidden; background:var(--bg-sheet); color:var(--text-sheet-body);">
+        <div style="font-family:'Outfit',system-ui,sans-serif; padding:7px 10px 10px 10px; width:295px; max-width:305px; max-height:min(390px, calc(100vh - 120px)); overflow-y:auto; overflow-x:hidden; box-sizing:border-box; scrollbar-width:thin; background:var(--bg-sheet); color:var(--text-sheet-body);">
           <!-- Fila Superior: Bandera, Nombre y Badge Estado -->
           <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:6px; margin-bottom:5px; padding-right:4px;">
             <div style="display:flex; align-items:center; gap:6px; min-width:0; flex:1;">
@@ -430,7 +430,7 @@
               <span id="whs-partners-arrow-${w.warehouse_id}" style="font-size:8px; color:var(--text-sheet-muted); font-weight:600;">Ver más ▼</span>
             </button>
 
-            <div id="whs-partners-list-${w.warehouse_id}" style="display:none; flex-direction:column; gap:3px; max-height:100px; overflow-y:auto; margin-top:4px; padding-right:2px;">
+            <div id="whs-partners-list-${w.warehouse_id}" style="display:none; flex-direction:column; gap:3px; max-height:68px; overflow-y:auto; margin-top:4px; padding-right:2px; scrollbar-width:thin;">
               ${displayedPartners.length > 0 ? displayedPartners.map(p => {
                 const isSpecialSub = /\b(flash|turbo|express|night|noche|nocturno)\b/i.test(p.name || '');
                 const isMarket = ((p.vertical && p.vertical.key === 'market') || (p.name && p.name.toLowerCase().includes('market'))) && !isSpecialSub;
@@ -497,6 +497,13 @@
       const isOpen = list.style.display !== 'none';
       list.style.display = isOpen ? 'none' : 'flex';
       if (arrow) arrow.textContent = isOpen ? 'Ver más ▼' : 'Ocultar ▲';
+
+      // Si se abre la lista, desplazar el mapa suavemente para que la ventana permanezca 100% visible
+      if (typeof map !== 'undefined' && map && typeof map.panBy === 'function') {
+        try {
+          map.panBy(0, isOpen ? -38 : 38);
+        } catch(e) {}
+      }
     }
     window.togglePartnersDetailList = togglePartnersDetailList;
 
