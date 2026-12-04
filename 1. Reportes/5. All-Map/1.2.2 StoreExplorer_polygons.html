@@ -4207,15 +4207,15 @@
 
       boundaryAnimationTimer = setInterval(() => {
         if (boundaryCablePolylines.size === 0) return;
-        // Velocidad ultra lenta, suave y constante adaptada al zoom
+        // Velocidad fluida, ágil y dinámica adaptada al zoom
         const currentZoom = (typeof map !== 'undefined' && map && map.getZoom) ? map.getZoom() : 14;
-        let step = 0.020;
-        if (currentZoom >= 16) step = 0.005;
-        else if (currentZoom === 15) step = 0.008;
-        else if (currentZoom === 14) step = 0.012;
-        else if (currentZoom === 13) step = 0.018;
-        else if (currentZoom === 12) step = 0.025;
-        else step = 0.035;
+        let step = 0.050;
+        if (currentZoom >= 16) step = 0.020;
+        else if (currentZoom === 15) step = 0.030;
+        else if (currentZoom === 14) step = 0.045;
+        else if (currentZoom === 13) step = 0.065;
+        else if (currentZoom === 12) step = 0.090;
+        else step = 0.120;
 
         boundaryAnimOffset = (boundaryAnimOffset + step) % 100;
         const offsetStr = boundaryAnimOffset.toFixed(2) + '%';
@@ -4235,7 +4235,7 @@
             }
           });
         });
-      }, 90);
+      }, 60);
     }
 
     function stopBoundaryCableAnimation() {
