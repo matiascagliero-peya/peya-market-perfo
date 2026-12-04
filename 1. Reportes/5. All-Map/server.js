@@ -889,6 +889,16 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Ruta dedicada para análisis exclusivo de cuadrantes en Microcentro II
+  if (req.url === '/microcentro' || req.url === '/microcentro2' || req.url.startsWith('/microcentro')) {
+    const microPath = path.join(__dirname, 'microcentro_grid_map.html');
+    if (fs.existsSync(microPath)) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fs.readFileSync(microPath, 'utf8'));
+      return;
+    }
+  }
+
   if (req.url === '/' || req.url.startsWith('/?')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(buildHtml());

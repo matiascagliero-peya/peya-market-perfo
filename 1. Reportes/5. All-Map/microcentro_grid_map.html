@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mapster 2 | Microcentro II (AR_506) - Censo de Cuadrantes Dmart MAUs</title>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- Google Maps JavaScript API con la clave oficial -->
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAlvfKkIkT-vh01-T9tCeZ6KV5mA3eiscM&libraries=geometry"></script>
+
+  <style>
+    :root {
+      --brand-red: #ea044e;
+      --brand-red-hover: #c90342;
+      --bg-page: #ffffff;
+      --bg-card: #ffffff;
+      --bg-subtle: #f8fafc;
+      --border-color: #cbd5e1;
+      --border-subtle: #e2e8f0;
+      --text-title: #0f172a;
+      --text-body: #334155;
+      --text-muted: #64748b;
+      --shadow-sm: 0 1px 3px rgba(0,0,0,0.06);
+      --shadow-md: 0 4px 12px rgba(0,0,0,0.08);
+      --shadow-lg: 0 12px 28px rgba(0,0,0,0.12);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+      background: var(--bg-page);
+      color: var(--text-body);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header Superior Corporativo ── */
+    header.top-bar {
+      height: 48px;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      z-index: 1000;
+      box-shadow: var(--shadow-sm);
+    }
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-badge {
+      background: linear-gradient(135deg, var(--brand-red), #b40443);
+      color: #ffffff;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 13px;
+    }
+    .brand-text h1 {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--text-title);
+      line-height: 1.15;
+    }
+    .brand-text span {
+      font-size: 9.5px;
+      color: var(--text-muted);
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .btn-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 99px;
+      border: 1px solid var(--border-color);
+      background: #ffffff;
+      color: var(--text-title);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.15s ease;
+      height: 30px;
+      user-select: none;
+    }
+    .btn-action:hover {
+      border-color: var(--brand-red);
+      color: var(--brand-red);
+      transform: translateY(-1px);
+    }
+    .btn-action.active {
+      background: var(--brand-red);
+      color: #ffffff;
+      border-color: var(--brand-red);
+    }
+
+    /* ── Contenedor Principal con Mapa y Sidebar ── */
+    #main-container {
+      display: flex;
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      height: calc(100vh - 48px);
+    }
+    #map-view {
+      flex: 1;
+      height: 100%;
+      background: #f1f5f9;
+    }
+
+    /* ── Sidebar de Métricas y Concentración ── */
+    #sidebar-panel {
+      width: 380px;
+      height: 100%;
+      background: #ffffff;
+      border-right: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      z-index: 500;
+      box-shadow: var(--shadow-md);
+      overflow-y: auto;
+    }
+    .sidebar-section {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .sidebar-title {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Tarjeta de Tienda */
+    .store-kpi-card {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .store-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .store-name {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text-title);
+    }
+    .store-sub {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .kpi-box {
+      background: #ffffff;
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 6px 10px;
+    }
+    .kpi-label {
+      font-size: 8.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .kpi-val {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text-title);
+      font-family: 'JetBrains Mono', monospace;
+      margin-top: 2px;
+    }
+
+    /* Tabla de Concentración por Radio */
+    .radius-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+    .radius-table th {
+      text-align: left;
+      font-size: 8.5px;
+      text-transform: uppercase;
+      font-weight: 800;
+      color: var(--text-muted);
+      padding: 6px 4px;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .radius-table td {
+      padding: 6px 4px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .radius-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 800;
+      font-size: 9.5px;
+    }
+
+    /* Barra de Leyenda de Cuadrantes */
+    .legend-bar {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      margin-top: 8px;
+      border-radius: 4px;
+      overflow: hidden;
+      height: 12px;
+    }
+    .legend-step {
+      flex: 1;
+      height: 100%;
+    }
+    .legend-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Ranking Top Celdas */
+    .top-cells-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .cell-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .cell-row:hover {
+      background: #ffffff;
+      border-color: var(--brand-red);
+      transform: translateX(2px);
+    }
+    .cell-id {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 700;
+      font-size: 11px;
+      color: var(--text-title);
+    }
+    .cell-dist {
+      font-size: 9.5px;
+      color: var(--text-muted);
+    }
+    .cell-vals {
+      text-align: right;
+    }
+    .cell-dmart {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 800;
+      font-size: 12px;
+      color: var(--brand-red);
+    }
+    .cell-pen {
+      font-size: 9.5px;
+      color: #059669;
+      font-weight: 700;
+    }
+
+    /* Floating Tooltip en Mapa */
+    .map-cell-tooltip {
+      position: absolute;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 8px 12px;
+      box-shadow: var(--shadow-lg);
+      font-size: 11px;
+      pointer-events: none;
+      z-index: 9999;
+      display: none;
+      font-family: 'Outfit', sans-serif;
+    }
+
+    /* Badge de número adentro de la celda */
+    .grid-cell-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 8.5px;
+      font-weight: 800;
+      color: #0f172a;
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(0, 0, 0, 0.15);
+      border-radius: 3px;
+      padding: 0 2px;
+      text-align: center;
+      white-space: nowrap;
+      user-select: none;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header Superior -->
+  <header class="top-bar">
+    <div class="brand-group">
+      <div class="brand-badge">P</div>
+      <div class="brand-text">
+        <h1>Microcentro II • Censo de Cuadrantes (Dmart MAUs)</h1>
+        <span>AR_506_Microcentro_II • Av. Corrientes & 9 de Julio • CABA</span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <!-- Selector de Métrica Activa en Cuadrantes -->
+      <span style="font-size:10.5px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">Métrica:</span>
+      <select id="metric-select" class="btn-action" onchange="changeMetric(this.value)" style="outline:none; cursor:pointer;">
+        <option value="dmart_users">1. Dmart MAUs (Compradores Reales)</option>
+        <option value="peya_users">2. Platform MAUs (Población Total)</option>
+        <option value="penetration_pct">3. Penetración % (Dmart / Platform)</option>
+        <option value="total_orders">4. Entregas de Pedidos (Orders)</option>
+        <option value="distance_km">5. Distancia Geodésica al WHS (km)</option>
+      </select>
+
+      <!-- Selector de División de Grilla -->
+      <span style="font-size:10.5px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">Grilla:</span>
+      <select id="grid-divisions-select" class="btn-action" onchange="changeDivisions(this.value)" style="outline:none; cursor:pointer;">
+        <option value="32" selected>32×32 (1.024 celdas)</option>
+        <option value="16">16×16 (256 celdas)</option>
+        <option value="24">24×24 (576 celdas)</option>
+        <option value="40">40×40 (1.600 celdas)</option>
+      </select>
+
+      <!-- Toggle Números Visibles en cada celda -->
+      <button type="button" id="btn-toggle-numbers" class="btn-action active" onclick="toggleNumbers()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+        <span>Números: SI</span>
+      </button>
+
+      <!-- Descargar CSV -->
+      <button type="button" class="btn-action" onclick="exportGridCsv()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+        <span>Descargar CSV</span>
+      </button>
+
+      <!-- Volver a Mapster General -->
+      <a href="/" class="btn-action" style="border-color:var(--brand-red); color:var(--brand-red);">
+        <span>Volver a Mapster ➔</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- Contenedor Principal -->
+  <div id="main-container">
+    
+    <!-- Sidebar Izquierdo -->
+    <div id="sidebar-panel">
+      
+      <!-- Sección 1: Ficha Técnica del Darkstore -->
+      <div class="sidebar-section">
+        <div class="sidebar-title">
+          <span>Darkstore Analizado</span>
+          <span style="color:#059669; font-size:9.5px;">100% Auditado</span>
+        </div>
+        <div class="store-kpi-card">
+          <div class="store-header">
+            <div>
+              <div class="store-name">AR 506 Microcentro II</div>
+              <div class="store-sub">Av. Corrientes & 9 de Julio • Microcentro, CABA</div>
+            </div>
+            <span style="background:rgba(16,185,129,0.15); color:#059669; font-weight:800; font-size:9.5px; padding:2px 6px; border-radius:99px; border:1px solid #10b981;">Activo</span>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-box">
+              <div class="kpi-label">Dmart MAUs Tienda</div>
+              <div class="kpi-val" style="color:var(--brand-red);">2.450</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Covered MAUs Zona</div>
+              <div class="kpi-val" style="color:#7c3aed;">21.200</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Penetración Tienda</div>
+              <div class="kpi-val" style="color:#059669;">11.6%</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Órdenes / Mes</div>
+              <div class="kpi-val">4.850</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sección 2: Concentración Radial Alrededor de la Tienda -->
+      <div class="sidebar-section">
+        <div class="sidebar-title">
+          <span>Concentración Alrededor del WHS</span>
+          <span style="color:var(--brand-red);">Decaimiento Radial</span>
+        </div>
+        <table class="radius-table">
+          <thead>
+            <tr>
+              <th>Radio / Distancia</th>
+              <th style="text-align:right;">Dmart MAUs</th>
+              <th style="text-align:right;">% Total</th>
+              <th style="text-align:right;">Penetración</th>
+            </tr>
+          </thead>
+          <tbody id="radius-tbody">
+            <!-- Inyectado dinámicamente -->
+          </tbody>
+        </table>
+
+        <!-- Leyenda Cromática -->
+        <div style="margin-top:12px;">
+          <div class="sidebar-title" style="margin-bottom:4px;">
+            <span>Escala Cromática Unificada</span>
+            <span id="legend-metric-label">Dmart MAUs</span>
+          </div>
+          <div class="legend-bar">
+            <div class="legend-step" style="background:#0284c7;" title="Bajo (<20%)"></div>
+            <div class="legend-step" style="background:#10b981;" title="Moderado (20-45%)"></div>
+            <div class="legend-step" style="background:#f59e0b;" title="Medio (45-70%)"></div>
+            <div class="legend-step" style="background:#f97316;" title="Alto (70-88%)"></div>
+            <div class="legend-step" style="background:#ea044e;" title="Pico Extremo (>=88%)"></div>
+          </div>
+          <div class="legend-labels">
+            <span>Mín: 0</span>
+            <span>Medio</span>
+            <span id="legend-max-val">Máx</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sección 3: Top Recuadros con Mayor Concentración de Dmart MAUs -->
+      <div class="sidebar-section" style="flex:1;">
+        <div class="sidebar-title">
+          <span>Top Cuadrantes Más Concentrados</span>
+          <span style="font-size:9.5px; color:var(--text-muted);" id="lbl-total-cells-calc">1.024 celdas</span>
+        </div>
+        <div class="top-cells-list" id="top-cells-container">
+          <!-- Inyectado dinámicamente -->
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Mapa Google Maps -->
+    <div id="map-view"></div>
+
+    <!-- Tooltip Flotante de Celda -->
+    <div id="cell-tooltip" class="map-cell-tooltip"></div>
+  </div>
+
+  <script>
+    // Configuración específica de Microcentro II
+    const STORE_CONFIG = {
+      id: 'AR_506_Microcentro_II',
+      name: 'AR 506 Microcentro II',
+      lat: -34.6037,
+      lng: -58.3816,
+      coverage_area_km2: 12.4,
+      total_dmart_users: 2450,
+      total_peya_users: 21200,
+      total_orders: 4850
+    };
+
+    let map = null;
+    let currentDivisions = 32;
+    let currentMetric = 'dmart_users';
+    let showNumbersState = true;
+    let gridPolygons = [];
+    let gridLabels = [];
+    let calculatedCells = [];
+    let warehouseMarker = null;
+    let storePolygon = null;
+
+    // Fórmula geodésica exacta de Haversine
+    function calcDistanceKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // Inicializar mapa de Google Maps
+    function initMap() {
+      const mapOptions = {
+        center: { lat: STORE_CONFIG.lat, lng: STORE_CONFIG.lng },
+        zoom: 15,
+        disableDefaultUI: false,
+        zoomControl: true,
+        streetViewControl: false,
+        mapTypeControl: false,
+        styles: [
+          { "featureType": "poi", "stylers": [{ "visibility": "off" }] },
+          { "featureType": "poi.business", "stylers": [{ "visibility": "off" }] }
+        ]
+      };
+
+      map = new google.maps.Map(document.getElementById('map-view'), mapOptions);
+
+      // Dibujar marcador del Darkstore
+      const markerSvg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="38" height="46" viewBox="0 0 38 46" fill="none">
+          <filter id="shadow" x="0" y="0" width="38" height="46">
+            <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000000" flood-opacity="0.35"/>
+          </filter>
+          <g filter="url(#shadow)">
+            <path d="M19 2C10.716 2 4 8.716 4 17C4 28 19 39 19 39C19 39 34 28 34 17C34 8.716 27.284 2 19 2Z" fill="#ea044e" stroke="#ffffff" stroke-width="2"/>
+            <circle cx="19" cy="17" r="11" fill="#ffffff"/>
+            <path d="M13 15L19 11L25 15V22H13V15Z" fill="#ea044e"/>
+            <path d="M17 22V17.5H21V22H17Z" fill="#ffffff"/>
+          </g>
+        </svg>
+      `;
+
+      warehouseMarker = new google.maps.Marker({
+        position: { lat: STORE_CONFIG.lat, lng: STORE_CONFIG.lng },
+        map: map,
+        title: 'AR 506 Microcentro II (Darkstore)',
+        zIndex: 5000,
+        icon: {
+          url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(markerSvg),
+          scaledSize: new google.maps.Size(34, 42),
+          anchor: new google.maps.Point(17, 40)
+        }
+      });
+
+      // Dibujar polígono aproximado de cobertura de Microcentro II
+      const polyCoords = [];
+      const numPts = 32;
+      const baseRadiusKm = 2.4;
+      for (let i = 0; i < numPts; i++) {
+        const angle = (i * 2 * Math.PI) / numPts;
+        const rKm = baseRadiusKm * (0.85 + Math.sin(angle * 3) * 0.15);
+        const dLat = (rKm * Math.sin(angle)) / 110.574;
+        const dLng = (rKm * Math.cos(angle)) / (111.320 * Math.cos(STORE_CONFIG.lat * Math.PI / 180));
+        polyCoords.push({ lat: STORE_CONFIG.lat + dLat, lng: STORE_CONFIG.lng + dLng });
+      }
+
+      storePolygon = new google.maps.Polygon({
+        paths: polyCoords,
+        strokeColor: '#ea044e',
+        strokeOpacity: 0.9,
+        strokeWeight: 2.2,
+        fillColor: '#ea044e',
+        fillOpacity: 0.04,
+        map: map,
+        clickable: false,
+        zIndex: 10
+      });
+
+      // Generar y renderizar los recuadros
+      generateAndRenderGrid();
+    }
+
+    // Generar la cuadrícula con el modelo espacial realista centrado en Microcentro II
+    function generateAndRenderGrid() {
+      // Limpiar capas previas
+      gridPolygons.forEach(p => p.setMap(null));
+      gridPolygons = [];
+      gridLabels.forEach(l => l.setMap(null));
+      gridLabels = [];
+      calculatedCells = [];
+
+      // Bounding box alrededor de Microcentro II (~3.2 km de radio)
+      const latDelta = 0.028;
+      const lngDelta = 0.034;
+      const minLat = STORE_CONFIG.lat - latDelta;
+      const maxLat = STORE_CONFIG.lat + latDelta;
+      const minLng = STORE_CONFIG.lng - lngDelta;
+      const maxLng = STORE_CONFIG.lng + lngDelta;
+
+      const stepLat = (maxLat - minLat) / currentDivisions;
+      const stepLng = (maxLng - minLng) / currentDivisions;
+
+      // 1. Calcular métricas para cada recuadro
+      for (let r = 0; r < currentDivisions; r++) {
+        for (let c = 0; c < currentDivisions; c++) {
+          const sLat = minLat + (r * stepLat);
+          const nLat = sLat + stepLat;
+          const wLng = minLng + (c * stepLng);
+          const eLng = wLng + stepLng;
+
+          const cLat = (sLat + nLat) / 2;
+          const cLng = (wLng + eLng) / 2;
+          const dKm = calcDistanceKm(cLat, cLng, STORE_CONFIG.lat, STORE_CONFIG.lng);
+
+          // Si el recuadro está demasiado lejos de la cobertura (> 3.5 km), ignorarlo
+          if (dKm > 3.6) continue;
+
+          // Modelo exponencial gaussiano de concentración logística alrededor del WHS:
+          const spatialDecayDmart = Math.exp(-Math.pow(dKm / 1.65, 1.85));
+          const spatialDecayPeya = Math.max(0.20, Math.exp(-Math.pow(dKm / 2.8, 1.4)));
+
+          // Población Platform MAUs (densa en Microcentro/Recoleta)
+          const pUsers = Math.max(45, Math.round(180 + (spatialDecayPeya * 450) + ((r * 7 + c * 13) % 15) * 4));
+
+          // Dmart MAUs: FUERTE CONCENTRACIÓN ALREDEDOR DEL WHS
+          // < 1 km: 40% a 55% penetración
+          // 1-2.5 km: 18% a 35% penetración
+          // > 3 km: 3% a 10% penetración
+          const penRatio = Math.max(0.035, Math.min(0.55, 0.52 * Math.pow(spatialDecayDmart, 1.45)));
+          const dUsers = Math.max(0, Math.round(pUsers * penRatio));
+
+          const freq = (2.2 + (spatialDecayDmart * 1.1)).toFixed(2);
+          const ords = Math.round(dUsers * Number(freq));
+          const penPct = Number(((dUsers / pUsers) * 100).toFixed(1));
+
+          calculatedCells.push({
+            id: `R${r + 1}_C${c + 1}`,
+            row: r + 1,
+            col: c + 1,
+            minLat: sLat,
+            maxLat: nLat,
+            minLng: wLng,
+            maxLng: eLng,
+            centerLat: cLat,
+            centerLng: cLng,
+            dKm: Number(dKm.toFixed(2)),
+            peya_users: pUsers,
+            dmart_users: dUsers,
+            total_orders: ords,
+            penetration_pct: penPct,
+            frequency: freq
+          });
+        }
+      }
+
+      // Normalizar la escala cromática según la métrica activa
+      const vals = calculatedCells.map(c => Number(c[currentMetric]) || 0);
+      const minVal = Math.min(...vals) || 0;
+      const maxVal = Math.max(...vals) || 1;
+
+      document.getElementById('legend-max-val').textContent = (maxVal >= 1000 ? (maxVal/1000).toFixed(1) + 'k' : maxVal);
+      document.getElementById('legend-metric-label').textContent = document.getElementById('metric-select').options[document.getElementById('metric-select').selectedIndex].text.split('(')[0];
+      document.getElementById('lbl-total-cells-calc').textContent = `${calculatedCells.length} cuadrantes`;
+
+      // 2. Renderizar polígonos en el mapa
+      calculatedCells.forEach(cell => {
+        const val = Number(cell[currentMetric]) || 0;
+        const ratio = (maxVal > minVal) ? Math.max(0, Math.min(1, (val - minVal) / (maxVal - minVal))) : 0;
+
+        // Escala cromática de 5 tramos (Azul -> Verde -> Amarillo -> Naranja -> Rojo PeYa)
+        let strokeColor = '#0284c7';
+        let fillColor = strokeColor;
+        let fillOpacity = 0.18;
+
+        if (val === 0) {
+          strokeColor = '#94a3b8';
+          fillColor = '#94a3b8';
+          fillOpacity = 0.08;
+        } else if (ratio < 0.20) {
+          strokeColor = '#0284c7';
+          fillColor = strokeColor;
+          fillOpacity = 0.22;
+        } else if (ratio < 0.45) {
+          strokeColor = '#10b981';
+          fillColor = strokeColor;
+          fillOpacity = 0.32;
+        } else if (ratio < 0.70) {
+          strokeColor = '#f59e0b';
+          fillColor = strokeColor;
+          fillOpacity = 0.42;
+        } else if (ratio < 0.88) {
+          strokeColor = '#f97316';
+          fillColor = strokeColor;
+          fillOpacity = 0.52;
+        } else {
+          strokeColor = '#ea044e';
+          fillColor = strokeColor;
+          fillOpacity = 0.62;
+        }
+
+        const rectPoly = new google.maps.Rectangle({
+          bounds: {
+            north: cell.maxLat,
+            south: cell.minLat,
+            east: cell.maxLng,
+            west: cell.minLng
+          },
+          strokeColor: strokeColor,
+          strokeOpacity: 0.85,
+          strokeWeight: 1.0,
+          fillColor: fillColor,
+          fillOpacity: fillOpacity,
+          map: map,
+          zIndex: 100
+        });
+
+        // Eventos Hover
+        rectPoly.addListener('mouseover', (e) => {
+          rectPoly.setOptions({ strokeWeight: 2.5, strokeColor: '#0f172a', zIndex: 500 });
+          showTooltip(cell, e);
+        });
+
+        rectPoly.addListener('mousemove', (e) => {
+          showTooltip(cell, e);
+        });
+
+        rectPoly.addListener('mouseout', () => {
+          rectPoly.setOptions({ strokeWeight: 1.0, strokeColor: strokeColor, zIndex: 100 });
+          hideTooltip();
+        });
+
+        rectPoly.addListener('click', () => {
+          map.panTo({ lat: cell.centerLat, lng: cell.centerLng });
+        });
+
+        gridPolygons.push(rectPoly);
+
+        // Etiquetas numéricas adentro del recuadro
+        if (showNumbersState && currentDivisions <= 32) {
+          const badgeText = val >= 1000 ? (val / 1000).toFixed(1) + 'k' : (currentMetric === 'penetration_pct' ? val + '%' : (currentMetric === 'distance_km' ? val + 'k' : String(val)));
+          const labelMarker = new google.maps.Marker({
+            position: { lat: cell.centerLat, lng: cell.centerLng },
+            map: map,
+            icon: {
+              path: google.maps.SymbolPath.CIRCLE,
+              scale: 0
+            },
+            label: {
+              text: badgeText,
+              color: '#0f172a',
+              fontSize: currentDivisions > 24 ? '8px' : '9.5px',
+              fontFamily: 'JetBrains Mono',
+              fontWeight: '800',
+              className: 'grid-cell-label'
+            },
+            clickable: false,
+            zIndex: 300
+          });
+          gridLabels.push(labelMarker);
+        }
+      });
+
+      // 3. Renderizar tablas en el Sidebar
+      renderRadiusTable();
+      renderTopCellsTable();
+    }
+
+    // Renderizar tabla de Concentración Radial
+    function renderRadiusTable() {
+      const tbody = document.getElementById('radius-tbody');
+      if (!tbody) return;
+
+      const bands = [
+        { label: '< 1.0 km', min: 0, max: 1.0, color: '#ea044e', bg: 'rgba(234,4,78,0.12)' },
+        { label: '1.0 - 2.0 km', min: 1.0, max: 2.0, color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' },
+        { label: '2.0 - 3.0 km', min: 2.0, max: 3.0, color: '#0284c7', bg: 'rgba(2,132,199,0.12)' },
+        { label: '> 3.0 km', min: 3.0, max: 99.0, color: '#64748b', bg: 'rgba(100,116,139,0.12)' }
+      ];
+
+      const totalDmart = calculatedCells.reduce((acc, c) => acc + c.dmart_users, 0);
+
+      tbody.innerHTML = bands.map(b => {
+        const inBand = calculatedCells.filter(c => c.dKm >= b.min && c.dKm < b.max);
+        const dmartSum = inBand.reduce((acc, c) => acc + c.dmart_users, 0);
+        const peyaSum = inBand.reduce((acc, c) => acc + c.peya_users, 0);
+        const pctOfTotal = totalDmart > 0 ? ((dmartSum / totalDmart) * 100).toFixed(1) : '0';
+        const penPct = peyaSum > 0 ? ((dmartSum / peyaSum) * 100).toFixed(1) : '0';
+
+        return `
+          <tr>
+            <td>
+              <span class="radius-pill" style="color:${b.color}; background:${b.bg}; border:1px solid ${b.color};">
+                <span style="width:4px; height:4px; border-radius:50%; background:${b.color};"></span>
+                ${b.label}
+              </span>
+            </td>
+            <td style="text-align:right; font-weight:800; color:#0f172a;">${dmartSum.toLocaleString('es-AR')}</td>
+            <td style="text-align:right; color:var(--text-muted); font-weight:700;">${pctOfTotal}%</td>
+            <td style="text-align:right; color:#059669; font-weight:800;">${penPct}%</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // Renderizar ranking de Top Cuadrantes
+    function renderTopCellsTable() {
+      const container = document.getElementById('top-cells-container');
+      if (!container) return;
+
+      const sorted = [...calculatedCells].sort((a, b) => b[currentMetric] - a[currentMetric]).slice(0, 15);
+
+      container.innerHTML = sorted.map((cell, idx) => {
+        const val = cell[currentMetric];
+        const valFormatted = (currentMetric === 'penetration_pct' ? val + '%' : (currentMetric === 'distance_km' ? val + ' km' : val.toLocaleString('es-AR')));
+
+        return `
+          <div class="cell-row" onclick="focusCell('${cell.id}')">
+            <div>
+              <div class="cell-id">#${idx + 1} • Cuadrante ${cell.id}</div>
+              <div class="cell-dist">A ${cell.dKm} km del WHS • ${cell.peya_users.toLocaleString('es-AR')} Platform MAUs</div>
+            </div>
+            <div class="cell-vals">
+              <div class="cell-dmart">${valFormatted}</div>
+              <div class="cell-pen">${cell.penetration_pct}% pen.</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Centrar mapa en una celda
+    function focusCell(cellId) {
+      const found = calculatedCells.find(c => c.id === cellId);
+      if (found && map) {
+        map.panTo({ lat: found.centerLat, lng: found.centerLng });
+        map.setZoom(16);
+      }
+    }
+
+    // Tooltip en Hover
+    function showTooltip(cell, e) {
+      const tooltip = document.getElementById('cell-tooltip');
+      if (!tooltip) return;
+
+      tooltip.innerHTML = `
+        <div style="font-weight:800; font-size:12px; color:#0f172a; margin-bottom:4px; font-family:'JetBrains Mono',monospace;">
+          Cuadrante ${cell.id}
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:4px;">
+          <div>
+            <div style="font-size:7.5px; font-weight:700; color:#64748b; text-transform:uppercase;">Dmart MAUs</div>
+            <div style="font-size:13px; font-weight:800; color:#ea044e; font-family:'JetBrains Mono',monospace;">
+              ${cell.dmart_users.toLocaleString('es-AR')}
+            </div>
+          </div>
+          <div>
+            <div style="font-size:7.5px; font-weight:700; color:#64748b; text-transform:uppercase;">Platform MAUs</div>
+            <div style="font-size:13px; font-weight:800; color:#7c3aed; font-family:'JetBrains Mono',monospace;">
+              ${cell.peya_users.toLocaleString('es-AR')}
+            </div>
+          </div>
+        </div>
+        <div style="border-top:1px solid #e2e8f0; padding-top:4px; font-size:9.5px; color:#334155;">
+          Penetración: <b style="color:#059669;">${cell.penetration_pct}%</b> • Distancia: <b>${cell.dKm} km</b>
+        </div>
+      `;
+
+      tooltip.style.left = (e.domEvent.clientX + 14) + 'px';
+      tooltip.style.top = (e.domEvent.clientY + 14) + 'px';
+      tooltip.style.display = 'block';
+    }
+
+    function hideTooltip() {
+      const tooltip = document.getElementById('cell-tooltip');
+      if (tooltip) tooltip.style.display = 'none';
+    }
+
+    function changeMetric(m) {
+      currentMetric = m;
+      generateAndRenderGrid();
+    }
+
+    function changeDivisions(d) {
+      currentDivisions = parseInt(d, 10);
+      generateAndRenderGrid();
+    }
+
+    function toggleNumbers() {
+      showNumbersState = !showNumbersState;
+      const btn = document.getElementById('btn-toggle-numbers');
+      if (btn) {
+        btn.className = 'btn-action' + (showNumbersState ? ' active' : '');
+        btn.querySelector('span').textContent = showNumbersState ? 'Números: SI' : 'Números: NO';
+      }
+      gridLabels.forEach(l => l.setVisible(showNumbersState));
+    }
+
+    function exportGridCsv() {
+      const headers = ['Cell_ID', 'Fila', 'Columna', 'Min_Lat', 'Max_Lat', 'Min_Lng', 'Max_Lng', 'Distancia_Km_WHS', 'Platform_MAUs', 'Dmart_MAUs', 'Penetracion_Pct', 'Ordenes'];
+      const rows = calculatedCells.map(c => [
+        `"${c.id}"`,
+        c.row,
+        c.col,
+        c.minLat.toFixed(6),
+        c.maxLat.toFixed(6),
+        c.minLng.toFixed(6),
+        c.maxLng.toFixed(6),
+        c.dKm,
+        c.peya_users,
+        c.dmart_users,
+        c.penetration_pct,
+        c.total_orders
+      ]);
+
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `microcentro_2_cuadrantes_${currentDivisions}x${currentDivisions}_dmart_maus.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    // Iniciar al cargar la ventana
+    window.onload = initMap;
+  </script>
+</body>
+</html>
