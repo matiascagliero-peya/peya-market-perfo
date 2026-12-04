@@ -1674,6 +1674,14 @@ function calculateUsersInGridCells(params) {
     countryFilter = `AND LOWER(cl.country_code) = '${countryCode}'`;
   }
 
+  // Filtrado específico por tienda: los Dmart MAUs de la cuadrícula deben pertenecer a la tienda analizada
+  let storeFilter = '';
+  const whIds = (params.warehouse_ids || (params.warehouse_id ? [params.warehouse_id] : [])).map(id => String(id).trim()).filter(Boolean);
+  if (whIds.length > 0) {
+    const cleanIds = whIds.map(id => `'${id}'`).join(', ');
+    storeFilter = `AND (CAST(dp.warehouse_id AS STRING) IN (${cleanIds}) OR CAST(dp.partner_id AS STRING) IN (${cleanIds}))`;
+  }
+
   const zoneLabel = params.warehouse_names ? (Array.isArray(params.warehouse_names) ? params.warehouse_names.join(', ') : params.warehouse_names) : (params.warehouse_name || params.warehouse_id || 'Cuadrantes');
   const userEmail = (typeof Session !== 'undefined' && Session.getActiveUser) ? (Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail()) : '';
   const gridDiv = params.grid_divisions || 32;
@@ -1691,9 +1699,10 @@ function calculateUsersInGridCells(params) {
         SUM(fo.total_amount)           AS gmv_amount
       FROM \`peya-bi-tools-pro.il_core.fact_orders\` fo
       INNER JOIN (
-        SELECT DISTINCT CAST(partner_id AS STRING) AS partner_id
-        FROM \`peya-bi-tools-pro.il_core.dim_partner\`
-        WHERE is_darkstore = TRUE
+        SELECT DISTINCT CAST(dp.partner_id AS STRING) AS partner_id
+        FROM \`peya-bi-tools-pro.il_core.dim_partner\` dp
+        WHERE dp.is_darkstore = TRUE
+          ${storeFilter}
       ) dp ON CAST(fo.restaurant.id AS STRING) = dp.partner_id
       WHERE fo.registered_date >= '${normMonth}'
         AND fo.registered_date < DATE_ADD(DATE('${normMonth}'), INTERVAL 1 MONTH)

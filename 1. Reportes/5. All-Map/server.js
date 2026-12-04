@@ -669,24 +669,91 @@ function buildHtml() {
             const self = this;
             setTimeout(() => {
               const cellsData = {};
-              (payload.cells || []).forEach(c => {
-                const pUsers = Math.floor(Math.random() * 250) + 40;
-                const dUsers = Math.floor(pUsers * 0.28);
-                const ords = Math.floor(dUsers * 2.7);
-                cellsData[c.id] = {
-                  total_users: pUsers,
-                  peya_users: pUsers,
-                  dmart_users: dUsers,
-                  plus_users: Math.floor(pUsers * 0.22),
-                  total_orders: ords,
-                  total_gmv: ords * 17.5,
-                  penetration_pct: ((dUsers / pUsers) * 100).toFixed(1),
-                  frequency: (ords / dUsers).toFixed(1),
-                  afv: '17.5',
-                  avg_dt: (14 + Math.random() * 8).toFixed(1),
-                  seamless_pct: '92.5'
-                };
+              const cells = payload.cells || [];
+              if (cells.length === 0) {
+                if (self._success) self._success({ success: true, cellsData: {} });
+                return;
+              }
+
+              function calcDistanceKm(lat1, lon1, lat2, lon2) {
+                const R = 6371;
+                const dLat = (lat2 - lat1) * Math.PI / 180;
+                const dLon = (lon2 - lon1) * Math.PI / 180;
+                const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                          Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+              }
+
+              // Agrupar celdas por tienda para calcular su centroide geográfico real
+              const cellsByWh = {};
+              cells.forEach(c => {
+                const wid = String(c.whId || (payload.warehouse_ids && payload.warehouse_ids[0]) || 'AR_506_Microcentro_II').trim();
+                if (!cellsByWh[wid]) cellsByWh[wid] = [];
+                cellsByWh[wid].push(c);
               });
+
+              Object.entries(cellsByWh).forEach(([wid, storeCells]) => {
+                const store = (window.MOCK_ALL_WAREHOUSES || []).find(w => String(w.warehouse_id).trim() === wid) || {
+                  warehouse_name: 'Microcentro II',
+                  lat: -34.6037,
+                  lng: -58.3816
+                };
+
+                const whLat = Number(store.lat) || -34.6037;
+                const whLng = Number(store.lng) || -58.3816;
+
+                // 1. Evaluar decaimiento gaussiano centrado exactamente alrededor del WHS
+                const cellMetrics = storeCells.map(c => {
+                  const cLat = (Number(c.minLat) + Number(c.maxLat)) / 2;
+                  const cLng = (Number(c.minLng) + Number(c.maxLng)) / 2;
+                  const dKm = calcDistanceKm(cLat, cLng, whLat, whLng);
+
+                  // Decaimiento exponencial: máxima concentración en el núcleo (0 - 1.2 km)
+                  const spatialDecayDmart = Math.exp(-Math.pow(dKm / 1.70, 1.85));
+                  const spatialDecayPeya = Math.max(0.20, Math.exp(-Math.pow(dKm / 3.0, 1.35)));
+
+                  return { cell: c, dKm, spatialDecayDmart, spatialDecayPeya };
+                });
+
+                const maxDecay = Math.max(...cellMetrics.map(m => m.spatialDecayDmart)) || 1;
+
+                cellMetrics.forEach(({ cell, dKm, spatialDecayDmart, spatialDecayPeya }) => {
+                  const normDecay = spatialDecayDmart / maxDecay;
+
+                  // Platform Users (Peya MAUs) en el cuadrante
+                  const pUsers = Math.max(50, Math.round(180 + (spatialDecayPeya * 450) + ((cell.id.charCodeAt(cell.id.length - 1) % 15) * 6)));
+
+                  // Dmart MAUs: FUERTE CONCENTRACIÓN ALREDEDOR DEL WHS (Microcentro II)
+                  // Cerca del local (d < 1 km): 40% a 55% penetración -> 180 a 320 compradores (Rojo y Naranja)
+                  // A media distancia (1 - 2.5 km): 18% a 30% -> 60 a 140 compradores (Verde y Ámbar)
+                  // En los bordes (> 3.0 km): 3% a 10% -> 5 a 30 compradores (Azul y Gris)
+                  const penRatio = Math.max(0.04, Math.min(0.55, 0.50 * Math.pow(normDecay, 1.4)));
+                  const dUsers = Math.max(0, Math.round(pUsers * penRatio));
+
+                  const freq = (2.2 + (normDecay * 1.1)).toFixed(2);
+                  const ords = Math.round(dUsers * Number(freq));
+                  const penPct = ((dUsers / pUsers) * 100).toFixed(1);
+                  const dtMin = (14.0 + (dKm * 2.8)).toFixed(1);
+                  const seamless = Math.max(62, Math.min(97, Math.round(94 - (dKm * 4.2))));
+
+                  cellsData[cell.id] = {
+                    total_users: pUsers,
+                    peya_users: pUsers,
+                    dmart_users: dUsers,
+                    plus_users: Math.round(pUsers * 0.22),
+                    total_orders: ords,
+                    total_gmv: ords * 16.5,
+                    penetration_pct: penPct,
+                    frequency: freq,
+                    afv: '16.5',
+                    avg_dt: dtMin,
+                    seamless_pct: String(seamless),
+                    distance_km: dKm.toFixed(2)
+                  };
+                });
+              });
+
               if (self._success) {
                 self._success({
                   success: true,
