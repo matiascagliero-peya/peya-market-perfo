@@ -84,6 +84,7 @@
     background: #ffffff;
     border-bottom: 1px solid var(--border-color);
     height: 44px;
+    min-height: 44px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -91,12 +92,23 @@
     position: relative;
     z-index: 500;
     box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    box-sizing: border-box;
+    flex-shrink: 0;
+  }
+  header.app-header::-webkit-scrollbar {
+    display: none;
   }
 
   .brand-container {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-shrink: 0;
+    min-width: 0;
   }
 
   .brand-badge {
@@ -111,11 +123,13 @@
     font-weight: 800;
     font-size: 11.5px;
     box-shadow: 0 2px 6px var(--brand-red-glow);
+    flex-shrink: 0;
   }
 
   .brand-text {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
   }
 
   .brand-title {
@@ -124,6 +138,7 @@
     color: var(--navy-900);
     letter-spacing: -0.3px;
     line-height: 1.15;
+    white-space: nowrap;
   }
 
   .brand-title span {
@@ -136,6 +151,7 @@
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.4px;
+    white-space: nowrap;
   }
 
   .nav-divider {
@@ -143,6 +159,7 @@
     height: 18px;
     background: var(--border-color);
     margin: 0 8px;
+    flex-shrink: 0;
   }
 
   /* ── Navigation Tabs ── */
@@ -154,15 +171,16 @@
     padding: 2px;
     border-radius: 7px;
     border: 1px solid var(--border-color);
+    flex-shrink: 0;
   }
 
   .nav-item {
     display: flex;
     align-items: center;
     gap: 5px;
-    padding: 4px 10px;
+    padding: 4px 9px;
     border-radius: 5px;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
     color: var(--text-secondary);
     text-decoration: none;
@@ -170,6 +188,10 @@
     cursor: pointer;
     border: none;
     background: transparent;
+    white-space: nowrap;
+    height: 26px;
+    box-sizing: border-box;
+    flex-shrink: 0;
   }
 
   .nav-item:hover {
@@ -192,13 +214,15 @@
     font-size: 12px;
     display: flex;
     align-items: center;
+    flex-shrink: 0;
   }
 
   /* ── Acciones a la derecha ── */
   .header-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    flex-shrink: 0;
   }
 
   .status-pill {
@@ -213,6 +237,8 @@
     color: var(--text-secondary);
     border: 1px solid var(--border-color);
     height: 26px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .status-indicator {
@@ -319,17 +345,21 @@
   .theme-toggle-btn {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 5px 12px;
+    gap: 5px;
+    padding: 4px 9px;
     border-radius: var(--radius-full);
     border: 1.5px solid var(--border-color);
     background: var(--bg-card);
     color: var(--text-primary);
     cursor: pointer;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 700;
     transition: var(--transition);
     user-select: none;
+    white-space: nowrap;
+    height: 28px;
+    box-sizing: border-box;
+    flex-shrink: 0;
   }
 
   .theme-toggle-btn:hover {
@@ -349,8 +379,8 @@
   .live-status {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 11px;
+    gap: 5px;
+    font-size: 10.5px;
     font-weight: 600;
     color: #137333;
     background: #E6F4EA;
@@ -359,6 +389,45 @@
     border: 1px solid #CEEAD6;
     flex-shrink: 0;
     user-select: none;
+    white-space: nowrap;
+    height: 28px;
+    box-sizing: border-box;
+  }
+
+  /* ── Adaptabilidad Responsiva para Zoom 100% y Pantallas Estrechas ── */
+  @media (max-width: 1400px) {
+    .brand-subtitle {
+      display: none;
+    }
+  }
+
+  @media (max-width: 1250px) {
+    #theme-text-label {
+      display: none;
+    }
+    .nav-item-blocked span:last-child {
+      display: none;
+    }
+    .bytes-counter {
+      max-width: 85px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  @media (max-width: 1100px) {
+    #btn-open-feedback span {
+      display: none;
+    }
+    .nav-item-blocked {
+      display: none !important;
+    }
+    .header-actions {
+      gap: 4px;
+    }
+    .theme-toggle-btn {
+      padding: 4px 7px;
+    }
   }
   [data-theme="dark"] .live-status {
     background: rgba(16, 185, 129, 0.12);
@@ -529,10 +598,10 @@
   </div>
 
   <div class="header-actions">
-    <!-- Selector Rápido de Escala de Interfaz / Zoom (80% por defecto) -->
+    <!-- Selector Rápido de Escala de Interfaz / Zoom (90% por defecto) -->
     <button type="button" id="btn-ui-scale" class="theme-toggle-btn" onclick="cycleUiZoomScale()" title="Escala de Interfaz (Zoom). Clic para alternar entre 80%, 90% y 100%" style="font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; display:inline-flex; align-items:center; gap:4px;">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-      <span id="lbl-ui-scale">80%</span>
+      <span id="lbl-ui-scale">90%</span>
     </button>
 
     <!-- Botón de Feedback: Cargar Errores o Sugerencias -->
