@@ -1049,9 +1049,12 @@
           <span>Solo se ejecuta con tu confirmación para proteger el límite de datos.</span>
         </div>
       </div>
-      <div class="bq-modal-footer">
+      <div class="bq-modal-footer" style="display:flex; justify-content:flex-end; gap:8px;">
         <button type="button" class="btn-modal-cancel" onclick="closeBqConfirmModal()">Cancelar</button>
-        <button type="button" id="btn-modal-confirm-bq" class="btn-modal-confirm" onclick="executeGridUsersBigQuery()">
+        <button type="button" id="btn-modal-recalculate-all" class="btn-modal-confirm" style="display:none; background:#ea044e; border-color:#ea044e;" onclick="executeGridUsersBigQuery(true)">
+          Recalcular Todo
+        </button>
+        <button type="button" id="btn-modal-confirm-bq" class="btn-modal-confirm" onclick="executeGridUsersBigQuery(false)">
           Confirmar y Calcular
         </button>
       </div>

@@ -1647,19 +1647,22 @@ function calculateUsersInGridCells(params) {
   const normMonth = normalizeDateStr(params.month_date) || '2026-09-01';
   const countryId = params.country_id ? parseInt(params.country_id, 10) : null;
   const countryCode = params.country_code ? String(params.country_code).trim().toLowerCase() : null;
+  const isForce = Boolean(params.force_recalculate);
 
   // 1. COMPROBACIÓN EN HOJA COMPARTIDA "4. Grid Data" DE GOOGLE SHEETS
-  // Si ya fue calculado por otro usuario en los últimos 30 días, responder al instante (0 MB BigQuery)
-  const sheetCached = fetchGridCellsFromSheet(params.warehouse_ids || [], normMonth, params.grid_divisions || 32);
-  if (sheetCached) {
-    console.log('[Grid Data] Retornando datos cacheados en Google Sheets (0 MB BQ)');
-    return {
-      success: true,
-      cellsData: sheetCached,
-      fromSheet: true,
-      bytesProcessed: 0,
-      monthBytesProcessed: getMonthBytesFromCache()
-    };
+  // Si NO se fuerza el recálculo y ya fue calculado, responder al instante (0 MB BigQuery)
+  if (!isForce) {
+    const sheetCached = fetchGridCellsFromSheet(params.warehouse_ids || [], normMonth, params.grid_divisions || 32);
+    if (sheetCached) {
+      console.log('[Grid Data] Retornando datos cacheados en Google Sheets (0 MB BQ)');
+      return {
+        success: true,
+        cellsData: sheetCached,
+        fromSheet: true,
+        bytesProcessed: 0,
+        monthBytesProcessed: getMonthBytesFromCache()
+      };
+    }
   }
 
   // Armar CTE con las celdas

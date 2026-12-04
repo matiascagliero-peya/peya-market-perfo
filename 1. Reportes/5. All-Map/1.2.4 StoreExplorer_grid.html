@@ -1084,12 +1084,36 @@
       }
 
       const confirmBtn = document.getElementById('btn-modal-confirm-bq');
-      if (confirmBtn) {
-        confirmBtn.textContent = 'Confirmar y Calcular';
-        confirmBtn.style.background = '#0284c7';
-        confirmBtn.onclick = function() {
-          executeGridUsersBigQuery(false);
-        };
+      const recalcAllBtn = document.getElementById('btn-modal-recalculate-all');
+
+      if (cachedStores.length > 0) {
+        if (confirmBtn) {
+          confirmBtn.textContent = `Calcular Solo Pendientes (${pendingToCalculateIds.length})`;
+          confirmBtn.style.background = '#0284c7';
+          confirmBtn.style.display = pendingToCalculateIds.length > 0 ? 'inline-flex' : 'none';
+          confirmBtn.onclick = function() {
+            executeGridUsersBigQuery(false);
+          };
+        }
+        if (recalcAllBtn) {
+          recalcAllBtn.style.display = 'inline-flex';
+          recalcAllBtn.innerHTML = `Recalcular Todo (${selectedIds.length} tiendas)`;
+          recalcAllBtn.onclick = function() {
+            executeGridUsersBigQuery(true);
+          };
+        }
+      } else {
+        if (confirmBtn) {
+          confirmBtn.textContent = 'Confirmar y Calcular';
+          confirmBtn.style.background = '#0284c7';
+          confirmBtn.style.display = 'inline-flex';
+          confirmBtn.onclick = function() {
+            executeGridUsersBigQuery(false);
+          };
+        }
+        if (recalcAllBtn) {
+          recalcAllBtn.style.display = 'none';
+        }
       }
 
       document.getElementById('bq-confirm-modal').style.display = 'flex';
@@ -1132,29 +1156,32 @@
       const currentMonth = document.getElementById('filter-month').value || '2026-09-01';
       const selectedIds = Array.from(selectedWarehouseIds);
 
-      // Si se fuerza el recálculo, se purga la caché previa
+      // Si se fuerza el recálculo, se purga la caché previa para todas las tiendas seleccionadas
       if (forceRecalculate) {
         selectedIds.forEach(id => {
           const cacheKey = `${id}__${currentMonth}__${gridDivisionCount}`;
           gridUsersDataCache.delete(cacheKey);
         });
-        showToast('Memoria de cuadrantes liberada. Iniciando recálculo en BigQuery...', 'info');
+        persistGridUsersDataCache();
+        showToast('Memoria de cuadrantes liberada. Iniciando recálculo fresco en BigQuery...', 'info');
       }
 
-      const pendingToCalculateIds = selectedIds.filter(id => {
-        const cacheKey = `${id}__${currentMonth}__${gridDivisionCount}`;
-        return !gridUsersDataCache.has(cacheKey);
-      });
+      const targetIds = forceRecalculate
+        ? selectedIds
+        : selectedIds.filter(id => {
+            const cacheKey = `${id}__${currentMonth}__${gridDivisionCount}`;
+            return !gridUsersDataCache.has(cacheKey);
+          });
 
-      if (pendingToCalculateIds.length === 0) {
+      if (targetIds.length === 0) {
         showToast('Todas las tiendas seleccionadas ya están calculadas en memoria.', 'info');
         drawGridOnMap();
         return;
       }
 
-      const pendingCells = currentStoreGridCells.filter(c => pendingToCalculateIds.includes(c.whId));
-      const pendingStores = pendingToCalculateIds.map(id => allWarehouses.find(w => String(w.warehouse_id).trim() === id) || { warehouse_id: id, warehouse_name: id });
-      const storeNames = pendingStores.map(w => w.warehouse_name).join(', ');
+      const targetCells = currentStoreGridCells.filter(c => targetIds.includes(c.whId));
+      const targetStores = targetIds.map(id => allWarehouses.find(w => String(w.warehouse_id).trim() === id) || { warehouse_id: id, warehouse_name: id });
+      const storeNames = targetStores.map(w => w.warehouse_name).join(', ');
 
       const btn = document.getElementById('btn-calc-grid-users');
       if (btn) {
@@ -1162,22 +1189,23 @@
         btn.innerHTML = `<span class="mini-spinner" style="width:10px; height:10px; border-width:1.5px; border-top-color:#0284c7;"></span> <span>Consultando BQ...</span>`;
       }
 
-      showToast(`Consultando BigQuery para ${storeNames} (${pendingCells.length} cuadrantes)...`, 'info');
+      showToast(`Consultando BigQuery para ${storeNames} (${targetCells.length} cuadrantes)...`, 'info');
 
       const overlay = document.getElementById('bq-query-progress-overlay');
       const details = document.getElementById('bq-progress-overlay-details');
       if (overlay) {
-        if (details) details.textContent = `Consultando BigQuery para ${storeNames} (${pendingCells.length} cuadrantes pendientes)...`;
+        if (details) details.textContent = `Consultando BigQuery para ${storeNames} (${targetCells.length} cuadrantes)...`;
         overlay.style.display = 'flex';
       }
 
       const payload = {
-        warehouse_ids: pendingToCalculateIds,
-        warehouse_names: pendingStores.map(w => w.warehouse_name),
-        country_id: pendingStores[0] ? pendingStores[0].country_id : null,
-        country_code: pendingStores[0] ? pendingStores[0].country_code : '',
+        warehouse_ids: targetIds,
+        warehouse_names: targetStores.map(w => w.warehouse_name),
+        country_id: targetStores[0] ? targetStores[0].country_id : null,
+        country_code: targetStores[0] ? targetStores[0].country_code : '',
         month_date: currentMonth,
-        cells: pendingCells
+        cells: targetCells,
+        force_recalculate: Boolean(forceRecalculate)
       };
 
       const tBqGrid0 = performance.now();
@@ -1194,7 +1222,7 @@
             const returnedCells = res.cellsData || {};
 
             // Distribuir resultados individualmente a cada tienda en su propio caché
-            pendingToCalculateIds.forEach(whId => {
+            targetIds.forEach(whId => {
               const normWhId = String(whId).trim();
               const storeCacheKey = `${normWhId}__${currentMonth}__${gridDivisionCount}`;
               const storeCellsData = {};
