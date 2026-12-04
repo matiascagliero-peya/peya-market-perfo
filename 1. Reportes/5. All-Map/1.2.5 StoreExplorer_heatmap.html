@@ -3,15 +3,15 @@
     // ============================================================
     function getDynamicHeatmapRadius(zoom) {
       const z = Number(zoom) || ((map && map.getZoom) ? map.getZoom() : 14);
-      if (z <= 10) return 8;
-      if (z === 11) return 10;
-      if (z === 12) return 13;
-      if (z === 13) return 15;
-      if (z === 14) return 14; // Nítido en zoom 14 para no empastar en rojo en Capital
-      if (z === 15) return 16; // Definido manzana a manzana en zoom 15
-      if (z === 16) return 20;
-      if (z === 17) return 26;
-      return 32;
+      if (z <= 10) return 9;
+      if (z === 11) return 11;
+      if (z === 12) return 14;
+      if (z === 13) return 18; // Aumentado en zoom 13 para fusionar puntos sin huecos ni burbujas
+      if (z === 14) return 20;
+      if (z === 15) return 24;
+      if (z === 16) return 28;
+      if (z === 17) return 34;
+      return 40;
     }
 
     function getDynamicHeatmapMaxIntensity(zoom, layerType = 'peya_maus', pointCount = 1000) {
@@ -20,12 +20,11 @@
 
       if (isRealBq) {
         // Calibración precisa para domicilios reales individuales de BigQuery (Capital, Santiago, etc.):
-        // En zoom 14+, eleva el techo para que amarillo y naranja se diferencien claramente y el rojo solo sea el pico
         if (z <= 11) return 36;
         if (z === 12) return 26;
-        if (z === 13) return 22;
-        if (z === 14) return 34; // Elevado en zoom 14 para evitar casi todo rojo en Capital
-        if (z === 15) return 40; // Elevado en zoom 15
+        if (z === 13) return 28; // Transición equilibrada en zoom 13
+        if (z === 14) return 34;
+        if (z === 15) return 40;
         return 46;               // Zoom 16+
       }
 
@@ -35,16 +34,14 @@
       else if (layerType === 'penetration') base = 40;
       else if (layerType === 'frequency') base = 25;
 
-      // Restaurado exactamente lo que funcionaba bien para zoom <= 12:
+      // Escala armónica que preserva la misma estética limpia de zoom 12:
       if (z <= 10) return Math.round(base * 80.0);  // ~2400
       if (z === 11) return Math.round(base * 38.0);  // ~1140
       if (z === 12) return Math.round(base * 16.0);  // ~480
-
-      // Para zoom 13 hacia arriba: escala progresiva que evita colapsar y no empasta en rojo
-      if (z === 13) return Math.round(base * 9.5);   // ~285
-      if (z === 14) return Math.round(base * 7.5);   // ~225 (evita saturación en rojo en zoom 14)
-      if (z === 15) return Math.round(base * 5.0);   // ~150
-      return Math.round(base * 3.0);                 // ~90
+      if (z === 13) return Math.round(base * 13.0);  // ~390 (transición suave y viva)
+      if (z === 14) return Math.round(base * 8.5);   // ~255
+      if (z === 15) return Math.round(base * 5.5);   // ~165
+      return Math.round(base * 3.5);                 // ~105
     }
 
     // Gradiente perceptual calibrado con gama cromática completa (Cian, Verde, Ámbar, Naranja, Rojo y Púrpura)
@@ -443,9 +440,9 @@
         const maxRadiusDeg = Math.min(0.024, Math.max(0.012, Math.sqrt(areaVal / Math.PI) * 0.007));
         const isFrictionLayer = (type === 'seamless_delivery' || type === 'seamless_worst' || type === 'seamless_best' || type === 'late_orders');
 
-        // RESOLUCIÓN CUADRA POR CUADRA EN ZOOM CERCANO (zoom >= 15):
-        // Genera micro-puntos densos con dispersión orgánica (jitter determinista) para no formar líneas rectas de cuadrícula
-        if (currentZoom >= 15 && mapBounds && typeof mapBounds.getNorthEast === 'function') {
+        // RESOLUCIÓN CUADRA POR CUADRA EN ZOOM CERCANO E INTERMEDIO (zoom >= 13):
+        // Genera micro-puntos densos con dispersión orgánica (jitter determinista) para no formar líneas rectas ni anillos aislados
+        if (currentZoom >= 13 && mapBounds && typeof mapBounds.getNorthEast === 'function') {
           const bNE = mapBounds.getNorthEast();
           const bSW = mapBounds.getSouthWest();
           const minLatVis = Math.max(baseLat - maxRadiusDeg, bSW.lat());
@@ -453,8 +450,12 @@
           const minLngVis = Math.max(baseLng - (maxRadiusDeg / cosLat), bSW.lng());
           const maxLngVis = Math.min(baseLng + (maxRadiusDeg / cosLat), bNE.lng());
 
-          // Paso por cuadra (~80m):
-          const stepLat = currentZoom >= 17 ? 0.00065 : 0.00095;
+          // Paso adaptable por cuadra según el nivel de zoom:
+          let stepLat = 0.0022; // ~180m en zoom 13 (densidad continua)
+          if (currentZoom >= 17) stepLat = 0.00065;
+          else if (currentZoom >= 15) stepLat = 0.00095;
+          else if (currentZoom === 14) stepLat = 0.0015;
+          else stepLat = 0.0022; // Zoom 13
           const stepLng = stepLat / cosLat;
 
           // Función determinista de dispersión urbana orgánica (evita líneas rectas de matriz)
@@ -2122,19 +2123,19 @@
           zoomDensityScale = 1.0;
         } else if (zoom <= 12) {
           baseR = 16;
-          zoomDensityScale = 1.0; // Idéntico a como estaba antes (gama completa activa)
+          zoomDensityScale = 1.0; // Idéntico a como estaba antes (gama completa activa y confirmada óptima)
         } else if (zoom === 13) {
-          baseR = 14;
-          zoomDensityScale = 0.72; // Calibrado para zoom 13
+          baseR = 18; // Radio continuo para zoom 13 (sin huecos ni burbujas aisladas)
+          zoomDensityScale = 0.88;
         } else if (zoom === 14) {
-          baseR = 13; // 13px en zoom 14 para no empastar edificios contiguos en Capital
-          zoomDensityScale = 0.40;
+          baseR = 18; // Definido y conectado en zoom 14
+          zoomDensityScale = 0.65;
         } else if (zoom === 15) {
-          baseR = 15; // 15px en zoom 15
-          zoomDensityScale = 0.28;
+          baseR = 18; // 18px en zoom 15
+          zoomDensityScale = 0.40;
         } else {
-          baseR = 18;
-          zoomDensityScale = 0.20;
+          baseR = 22;
+          zoomDensityScale = 0.25;
         }
 
         this._updateBrush(baseR);
@@ -2143,11 +2144,11 @@
         // Calibración de alfa por punto para habilitar toda la gama cromática sin saturar en rojo en Capital:
         let basePointAlpha = 0.09;
         if (zoom <= 11) basePointAlpha = 0.12;
-        else if (zoom === 12) basePointAlpha = 0.10; // Gama viva completa a zoom 12
-        else if (zoom === 13) basePointAlpha = 0.075; // No empastar todo en amarillo a zoom 13
-        else if (zoom === 14) basePointAlpha = 0.026; // Reducido en zoom 14 para evitar casi todo rojo en Capital
-        else if (zoom === 15) basePointAlpha = 0.016; // Definición manzana a manzana en zoom 15
-        else basePointAlpha = 0.010;
+        else if (zoom === 12) basePointAlpha = 0.10; // Gama viva completa a zoom 12 (confirmada óptima)
+        else if (zoom === 13) basePointAlpha = 0.090; // Transición armónica y viva en zoom 13 (mantiene calidad de z12)
+        else if (zoom === 14) basePointAlpha = 0.055; // Nítido sin empastar
+        else if (zoom === 15) basePointAlpha = 0.028; // Definición manzana a manzana en zoom 15
+        else basePointAlpha = 0.015;
 
         for (let i = 0; i < visiblePoints.length; i++) {
           const pt = visiblePoints[i];
